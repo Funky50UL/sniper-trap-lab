@@ -130,6 +130,20 @@ export function runSimulation({
   const totalPnl = totalEquity - totalInitial;
   const events = [...buyEvents, ...sellEvents];
   const buyDetection = scoreBehavior(buyEvents);
+  const visibleFeesQuoteEquivalent = botResults.reduce((sum, b) => sum + b.visibleFeesPaid, 0);
+  const hiddenFeesQuoteEquivalent = botResults.reduce((sum, b) => sum + b.hiddenFeesPaidQuote, 0);
+  const treasury = {
+    visibleFees: visibleFeesQuoteEquivalent,
+    hiddenFees: hiddenFeesQuoteEquivalent,
+    balance: visibleFeesQuoteEquivalent + hiddenFeesQuoteEquivalent,
+    ledger: events.map((event, index) => {
+      const visible = event.side === "buy" ? event.fee : event.fee * markets.find(m => m.tokenId === event.tokenId).amm.spotPrice;
+      const hidden = event.hiddenFeeQuoteEquivalent;
+      return { id: index + 1, walletId: event.walletId, tokenId: event.tokenId, side: event.side, visibleFee: visible, hiddenFee: hidden, totalFee: visible + hidden };
+    })
+  };
+  let runningBalance = 0;
+  for (const entry of treasury.ledger) { runningBalance += entry.totalFee; entry.balanceAfter = runningBalance; }
   const summary = {
     totalInitial, totalEquity, totalPnl,
     pnlPct: totalInitial ? totalPnl / totalInitial * 100 : 0,
@@ -138,12 +152,12 @@ export function runSimulation({
     flatBots: botResults.filter(b => Math.abs(b.pnl) <= 1e-9).length,
     buyCount: buyEvents.length, sellCount: sellEvents.length,
     totalVolume: [...buyEvents, ...sellEvents].reduce((sum, e) => sum + (e.side === "buy" ? e.amountIn : e.amountOut), 0),
-    feesQuoteEquivalent: botResults.reduce((sum, b) => sum + b.feesPaid, 0), visibleFeesQuoteEquivalent: botResults.reduce((sum, b) => sum + b.visibleFeesPaid, 0), hiddenFeesQuoteEquivalent: botResults.reduce((sum, b) => sum + b.hiddenFeesPaidQuote, 0)
+    feesQuoteEquivalent: treasury.balance, visibleFeesQuoteEquivalent, hiddenFeesQuoteEquivalent
   };
 
   return {
     seed, tokenCount, botCount, executed: events.length,
-    markets: marketResults, bots: botResults, summary,
+    markets: marketResults, bots: botResults, summary, treasury,
     detection: buyDetection, events
   };
 }
