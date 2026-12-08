@@ -1,5 +1,5 @@
 import { runSimulation } from "./engine/simulator.js";
-import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal } from "./engine/treasury-governance.js";
+import { createTreasuryGovernance, GOVERNANCE_MODES, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal } from "./engine/treasury-governance.js";
 import { runTrapTournament } from "./traps/trap-engine.js";
 import "./style.css";
 
@@ -55,9 +55,12 @@ app.innerHTML = `
       <p id="transferStatus" class="hint" aria-live="polite">Run a simulation to initialize the treasury manager.</p>
       <div class="governance-panel">
       <h3>Governance controls</h3>
-      <p class="hint">Large transfer threshold: 10% of treasury · 2 independent approvals · 72-hour timelock.</p>
+      <p class="hint">Choose the approval policy. Disabled mode executes large transfers immediately; enabled modes require the selected quorum and timelock.</p>
+      <label>Multi-signature mode<select id="governanceMode"><option value="off">Disabled</option><option value="2of3" selected>2 of 3 guardians</option><option value="3of5">3 of 5 guardians</option><option value="4of5">4 of 5 guardians</option></select></label>
+      <label>Large transfer threshold (% of treasury)<input id="largeTransferPercent" type="number" min="0.1" max="100" step="0.1" value="10"></label>
+      <label>Timelock delay (hours)<input id="timelockHours" type="number" min="0" max="8760" step="1" value="72"></label>
       <label>Proposal<select id="proposalSelect"><option value="">No proposals</option></select></label>
-      <label>Approving guardian<select id="approverSelect"><option value="guardian-1">Guardian 1</option><option value="guardian-2">Guardian 2</option><option value="guardian-3">Guardian 3</option></select></label>
+      <label>Approving guardian<select id="approverSelect"></select></label>
       <div class="governance-actions"><button id="approveProposal" class="secondary">Approve</button><button id="executeProposal" class="secondary">Execute if ready</button><button id="cancelProposal" class="danger">Cancel</button><button id="advanceClock" class="secondary">Advance clock +72h</button></div>
       <p id="governanceStatus" class="hint" aria-live="polite">Governance controls initialize after simulation.</p>
       </div>
@@ -104,7 +107,13 @@ function renderGovernance() {
   const proposals = governanceState.proposals;
   $("proposalSelect").innerHTML = proposals.length ? proposals.map(p => '<option value="' + p.id + '">#' + p.id + ' · ' + bucketLabels[p.from] + ' → ' + bucketLabels[p.to] + ' · ' + p.status + '</option>').join("") : '<option value="">No proposals</option>';
   $("governanceAudit").innerHTML = governanceState.auditLog.slice().reverse().map(entry => '<tr><td>#' + entry.id + '</td><td>' + entry.action + '</td><td>' + entry.actor + '</td><td>' + new Date(entry.at).toLocaleString() + '</td><td>' + entry.status + '</td></tr>').join("") || '<tr><td colspan="5">No governance actions.</td></tr>';
-  $("proposalLedger").innerHTML = proposals.slice().reverse().map(p => '<tr><td>' + p.id + '</td><td>' + bucketLabels[p.from] + ' → ' + bucketLabels[p.to] + '</td><td>' + fmt(p.amount) + '</td><td>' + p.proposer + '</td><td>' + p.approvals.length + '/2</td><td>' + p.status + '</td><td>' + (p.large ? new Date(p.executeAfter).toLocaleString() : "Immediate") + '</td></tr>').join("") || '<tr><td colspan="7">No proposals.</td></tr>';
+    const required = governanceState.config.requiredApprovals;
+  $("proposalLedger").innerHTML = proposals.slice().reverse().map(p => '<tr><td>' + p.id + '</td><td>' + bucketLabels[p.from] + ' → ' + bucketLabels[p.to] + '</td><td>' + fmt(p.amount) + '</td><td>' + p.proposer + '</td><td>' + p.approvals.length + '/' + required + '</td><td>' + p.status + '</td><td>' + (p.large && p.status === "pending" ? new Date(p.executeAfter).toLocaleString() : "Immediate") + '</td></tr>').join("") || '<tr><td colspan="7">No proposals.</td></tr>';
+  const guardians = governanceState.config.approvers;
+  $("approverSelect").innerHTML = guardians.map(id => '<option value="' + id + '">' + id.replace("guardian-", "Guardian ") + '</option>').join("");
+  $("approveProposal").disabled = required === 0;
+  $("cancelProposal").disabled = required === 0;
+  $("governanceStatus").textContent = "Mode: " + governanceState.config.mode + " · quorum: " + required + "/" + guardians.length + " · threshold: " + governanceState.config.largeTransferPercent + "% · delay: " + (governanceState.config.delayMs / 3600000) + "h.";
 }
 const allocationIds = { liquidity: "allocLiquidity", developers: "allocDevelopers", burn: "allocBurn", reserve: "allocReserve" };
 function readAllocation() { return Object.fromEntries(Object.entries(allocationIds).map(([key,id]) => [key, Number($(id).value)])); }
@@ -123,7 +132,7 @@ $("run").addEventListener("click", () => {
       initialLiquidity: Number($("liquidity").value), feeBps: Number($("fee").value), hiddenFeeBps: Number($("hiddenFee").value),
       treasuryAllocation: readAllocation(), seed: Number($("seed").value)
     });
-    governanceState = createTreasuryGovernance(result.treasury.buckets);
+    governanceState = createTreasuryGovernance(result.treasury.buckets, { mode: $("governanceMode").value, largeTransferPercent: Number($("largeTransferPercent").value), delayMs: Number($("timelockHours").value) * 60 * 60 * 1000 });
     treasuryManager = governanceState.treasury;
     simulationClock = Date.now();
     $("transferStatus").textContent = "Treasury initialized. Transfers are virtual and recorded in the ledger.";
@@ -197,7 +206,7 @@ $("cancelProposal").addEventListener("click", () => {
     renderTreasuryManager(); $("governanceStatus").textContent = "Proposal cancelled. Reserved funds released."; }
   catch (error) { $("governanceStatus").textContent = error.message; }
 });
-$("advanceClock").addEventListener("click", () => { simulationClock += 72 * 60 * 60 * 1000; $("governanceStatus").textContent = "Simulation clock advanced 72 hours. Sandbox only; no real-world waiting occurred."; });
+$("advanceClock").addEventListener("click", () => { const hours = governanceState ? governanceState.config.delayMs / 3600000 : 72; simulationClock += (governanceState ? governanceState.config.delayMs : 72 * 60 * 60 * 1000); $("governanceStatus").textContent = "Simulation clock advanced " + hours + " hours. Sandbox only; no real-world waiting occurred."; });
 $("tournament").addEventListener("click", () => {
   try {
     const result = runTrapTournament({
