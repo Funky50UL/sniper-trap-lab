@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake } from "../src/engine/staking-access.js";
+import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake, earlyExitStake, getStakingVipStatus } from "../src/engine/staking-access.js";
 
 const setup = () => createStakingAccess({
   mode: "team-only", teamWallets: ["team-1"],
@@ -59,4 +59,49 @@ test("withdrawal remains available after period closes", () => {
 test("invalid amounts and duplicate team wallets are rejected", () => {
   assert.throws(() => submitStake(setup(), { wallet: "user-1", tokenId: "TOKEN-1", amount: 0 }), /positive/);
   assert.throws(() => createStakingAccess({ teamWallets: ["x", "x"] }), /unique/);
+});
+
+test("staking tiers set their own APR, lock, and VIP status", () => {
+  let state = setup();
+  state = setStakingPeriod(state, { action: "open", wallet: "team-1", now: 0 }).state;
+  const result = submitStake(state, { wallet: "user-1", tokenId: "TOKEN-1", amount: 20, tierId: "gold", now: 0 });
+  const position = result.state.positions[0];
+  assert.equal(position.aprBps, 1000);
+  assert.equal(position.lockUntil, 90 * 24 * 60 * 60 * 1000);
+  assert.equal(getStakingVipStatus(result.state, "user-1").level, "Gold");
+});
+
+test("early exit applies tier penalty and returns only net principal", () => {
+  let state = setup();
+  state = setStakingPeriod(state, { action: "open", wallet: "team-1", now: 0 }).state;
+  state = submitStake(state, { wallet: "user-1", tokenId: "TOKEN-1", amount: 20, tierId: "silver", now: 0 }).state;
+  const result = earlyExitStake(state, { wallet: "user-1", tokenId: "TOKEN-1", amount: 20, now: 1000 });
+  assert.equal(result.allowed, true);
+  assert.equal(result.entry.penalty, 1);
+  assert.equal(result.entry.returned, 19);
+  assert.equal(result.state.balances["user-1"]["TOKEN-1"], 99);
+  assert.equal(result.state.totalStaked["TOKEN-1"], 0);
+  assert.equal(result.state.penaltiesByToken["TOKEN-1"], 1);
+  assert.equal(getStakingVipStatus(result.state, "user-1").level, "Member");
+});
+
+test("partial early exit preserves remaining principal and VIP status", () => {
+  let state = setup();
+  state = setStakingPeriod(state, { action: "open", wallet: "team-1", now: 0 }).state;
+  state = submitStake(state, { wallet: "user-1", tokenId: "TOKEN-1", amount: 40, tierId: "diamond", now: 0 }).state;
+  const result = earlyExitStake(state, { wallet: "user-1", tokenId: "TOKEN-1", amount: 10, now: 1000 });
+  assert.equal(result.entry.penalty, 1.5);
+  assert.equal(result.entry.returned, 8.5);
+  assert.equal(result.state.staked["user-1"]["TOKEN-1"], 30);
+  assert.equal(result.state.totalStaked["TOKEN-1"], 30);
+  assert.equal(getStakingVipStatus(result.state, "user-1").level, "Platinum");
+});
+
+test("early exit rejects more than the locked principal", () => {
+  let state = setup();
+  state = setStakingPeriod(state, { action: "open", wallet: "team-1", now: 0 }).state;
+  state = submitStake(state, { wallet: "user-1", tokenId: "TOKEN-1", amount: 20, tierId: "silver", now: 0 }).state;
+  const result = earlyExitStake(state, { wallet: "user-1", tokenId: "TOKEN-1", amount: 21, now: 1000 });
+  assert.equal(result.allowed, false);
+  assert.equal(result.state.staked["user-1"]["TOKEN-1"], 20);
 });
