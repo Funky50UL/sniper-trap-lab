@@ -219,10 +219,17 @@ $("run").addEventListener("click", () => {
     stakingState = createStakingAccess({
       mode: $("stakingAccessMode").value,
       teamWallets: $("teamWallets").value.split(/\r?\n/).map(wallet => wallet.trim()).filter(Boolean),
-      balances: stakingBalances
+      balances: stakingBalances,
+      lockPeriodMs: Number($("stakingLockHours").value) * 60 * 60 * 1000
     });
     const stakingTokenIds = [...new Set(Object.values(stakingBalances).flatMap(tokens => Object.keys(tokens)))].sort();
     $("stakingToken").innerHTML = stakingTokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No held tokens</option>';
+    const rewardReserve = Number($("stakingRewardReserve").value);
+    stakingRewardsState = createStakingRewards({
+      aprBps: Number($("stakingApr").value) * 100,
+      lockPeriodMs: Number($("stakingLockHours").value) * 60 * 60 * 1000,
+      reserveByToken: Object.fromEntries(stakingTokenIds.map(tokenId => [tokenId, rewardReserve]))
+    });
     $("stakingPeriodStatus").textContent = "Staking initialized: " + stakingState.config.mode + " · period closed · " + stakingState.config.teamWallets.length + " team wallet(s).";
     renderStaking();
     treasuryManager = governanceState.treasury;
