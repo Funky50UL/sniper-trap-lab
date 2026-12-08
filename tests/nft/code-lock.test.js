@@ -78,5 +78,5 @@ test("expired lock is marked expired and cannot unlock NFT", async () => {
 test("invalid code lengths and lock limits are rejected", async () => {
   const { nft, locks } = setup();
   await assert.rejects(() => issueCodeLock(locks, { nftId: nft.id, questId: "q", code: "short" }), /at least 8/);
-  await assert.rejects(() => issueCodeLock(locks, { nftId: nft.id, questId: "q", code: "LONG-ENOUGH-CODE", maxRedemptions: 0 }), /positive integer/);
+  await assert.rejects(() => issueCodeLock(locks, { nftId: nft.id, questId: "q", code: "LONG-ENOUGH-CODE", maxRedemptions: 0 }), /single-use/);
 });
