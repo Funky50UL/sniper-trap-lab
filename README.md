@@ -27,6 +27,10 @@ A deterministic, offline laboratory for studying automated trading behavior and 
 - Detection and policy metrics, including sniper block rate and organic-user false-positive rate.
 - Reproducible seeded experiments, 1–5 token markets and up to 10,000 virtual agents.
 
+- NFT Registry with sealed NFT issuance, template supply limits and Team Vault allowlist checks.
+- CODE LOCK issuance and redemption using salted SHA-256 digests, recipient binding, expiry, achievement prerequisites and replay protection.
+- NFT unlocks are audited without storing plaintext quest codes. NFT CODE LOCK v1.4.0 is simulation-only; no NFT is minted on TON.
+
 ## Quick start
 ```bash
 npm install
@@ -60,3 +64,13 @@ Staking access has two modes: disabled (`off`) and team-controlled periods (`tea
 
 ## Staking rewards
 The sandbox staking engine supports four staking tiers with position-specific APR, lock period, and early-exit penalty, plus a fixed reward reserve per simulated token. Rewards accrue using simple interest: principal × that position's APR × elapsed time / 365-day year. Claims are credited in the same simulated token and reduce the finite reward reserve; if the reserve cannot cover the full claim, the claim is rejected rather than partially paid. Each position tracks its own claimed amount to prevent claiming the same accrual twice. Principal withdrawals are allowed without penalty after the position's lock period matures. Before maturity, a participant may use early exit; the tier penalty is withheld from returned principal and tracked in the local staking audit. Closing staking periods blocks new deposits but does not erase existing positions. Reward reserves start at zero and must be funded from the project Treasury Reserve bucket into the dedicated Staking Rewards bucket. Funding uses the same transfer threshold, guardian quorum and timelock rules as other treasury transfers. Each funding action is assigned to one selected token; a successful claim reduces both that token’s reserve and the aggregate Staking Rewards treasury bucket. The reward bucket cannot be manually drained or funded from another treasury bucket. VIP status is derived from the highest active tier held by a wallet and is not a transferable membership credential. This is not a yield promise or a live staking contract; no rewards are generated on-chain and no real assets move.
+
+## NFT CODE LOCK v1.4.0
+
+The first NFT CODE LOCK milestone adds a simulation-only NFT registry and code-gated unlock flow. NFT templates define a class, attributes, transferability and optional max supply. Minted NFTs begin in `SEALED` state. Team Vault templates can only be issued to IDs present in the registry's Team Wallet Allowlist.
+
+Code locks store a salted SHA-256 digest rather than the plaintext code. Redemption checks lock status, expiry, recipient binding, NFT ownership, required quest achievements and replay limits before activating the sealed NFT. Successful and rejected attempts are recorded in the local audit log without recording the submitted code. A code lock is single-use and unlocks one target NFT.
+
+This is a local deterministic sandbox, not a production authentication boundary. Production quest codes must be issued and verified by a trusted backend with rate limits and appropriate abuse controls. No wallet connection, TON RPC, signature, NFT mint or real asset transfer is performed.
+
+Architecture blueprint: [docs/NFT-CODE-LOCK-ARCHITECTURE.md](docs/NFT-CODE-LOCK-ARCHITECTURE.md).
