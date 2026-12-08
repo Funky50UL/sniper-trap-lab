@@ -5,7 +5,8 @@ A deterministic, offline laboratory for studying automated trading behavior and 
 > Simulation only. No wallet connection, RPC calls, signing, or live transactions.
 
 ## Features
-- Constant-product AMM with configurable fees and price impact.
+- Constant-product AMM with configurable visible AMM fees, separate hidden output deductions and price impact.
+- Separate fee accounting: visible fee, hidden fee, quote-equivalent total and per-trade breakdown.
 - Virtual mempool with deterministic priority ordering.
 - Five virtual bot strategies with separate budgets, holdings, exits and PnL.
 - Four defensive policy tournament scenarios: launch rush, staggered arrivals, multi-wallet cluster and adaptive timing.
@@ -31,6 +32,6 @@ The tournament creates synthetic wallet events and evaluates them in arrival ord
 The tournament reports blocked attempts and the percentage of sniper-like versus organic-like synthetic actions blocked. These are controlled simulation metrics, not real-world accuracy estimates. Tight policies may block legitimate activity; inspect the organic false-positive rate alongside the block rate.
 
 ## Market model
-The AMM uses `x * y = k` with fees deducted from trade input before reserve pricing. Each virtual bot starts with a quote-currency budget, acquires base tokens, then makes a strategy-specific partial exit. Final equity is cash plus remaining holdings marked at final spot price.
+The AMM uses `x * y = k` with the visible AMM fee deducted from trade input before reserve pricing. The optional hidden fee is modeled separately as an additional deduction from the trader's output (base tokens on buys, quote currency on sells); it is reported independently and included in total quote-equivalent costs. The hidden fee is a simulation parameter, not an endorsement of undisclosed charges. Each virtual bot starts with a quote-currency budget, acquires base tokens, then makes a strategy-specific partial exit. Final equity is cash plus remaining holdings marked at final spot price.
 
 All agents, balances, trades and policy outcomes are fictional. Detection scores and PnL are sandbox metrics, not proof of malicious intent or predictions of live market performance.
