@@ -49,7 +49,8 @@ export function createTreasuryGovernance(initialBalances = {}, overrides = {}) {
     treasury,
     config: { ...config, approvers: [...config.approvers] },
     proposals: [],
-    auditLog: []
+    auditLog: [],
+    stakingRewardReserves: {}
   };
 }
 
@@ -63,6 +64,8 @@ function availableBalance(state, bucket) {
 export function submitGovernedTransfer(state, { from, to, amount, proposer = "treasurer", now = Date.now() } = {}) {
   if (!state || !state.treasury) throw new TypeError("Governance state is required");
   if (!TREASURY_BUCKETS.includes(from) || !TREASURY_BUCKETS.includes(to)) throw new RangeError("Unknown treasury bucket");
+  const tokenId = to === "stakingRewards" ? (typeof arguments[1]?.tokenId === "string" ? arguments[1].tokenId.trim() : "") : null;
+  if (to === "stakingRewards" && !tokenId) throw new TypeError("A token ID is required when funding staking rewards");
   if (from === to) throw new RangeError("Source and destination must be different");
   if (!Number.isFinite(amount) || amount <= 0) throw new RangeError("Transfer amount must be positive and finite");
   if (typeof proposer !== "string" || !proposer.trim()) throw new TypeError("A proposer ID is required");
@@ -74,17 +77,18 @@ export function submitGovernedTransfer(state, { from, to, amount, proposer = "tr
   const id = state.proposals.length + 1;
   if (!isLarge || state.config.mode === "off") {
     const treasury = transferTreasuryFunds(state.treasury, { from, to, amount });
-    const proposal = { id, from, to, amount, proposer, status: "executed", large: isLarge, approvals: [], requestedAt: now, executedAt: now, executeAfter: now };
+    const proposal = { id, from, to, amount, tokenId, proposer, status: "executed", large: isLarge, approvals: [], requestedAt: now, executedAt: now, executeAfter: now };
     const action = isLarge ? "multisig-disabled-transfer" : "immediate-transfer";
     return {
       ...state, treasury,
+      stakingRewardReserves: to === "stakingRewards" ? { ...state.stakingRewardReserves, [tokenId]: (state.stakingRewardReserves[tokenId] ?? 0) + amount } : state.stakingRewardReserves,
       proposals: [...state.proposals, proposal],
       auditLog: [...state.auditLog, { id, action, actor: proposer, at: now, status: "executed" }]
     };
   }
 
   const proposal = {
-    id, from, to, amount, proposer, status: "pending", large: true,
+    id, from, to, amount, tokenId, proposer, status: "pending", large: true,
     approvals: [], requestedAt: now, executeAfter: now + state.config.delayMs
   };
   return {
@@ -118,6 +122,7 @@ export function executeTreasuryProposal(state, { proposalId, now = Date.now() } 
   const updated = { ...proposal, status: "executed", executedAt: now };
   return {
     ...state, treasury,
+    stakingRewardReserves: proposal.to === "stakingRewards" ? { ...state.stakingRewardReserves, [proposal.tokenId]: (state.stakingRewardReserves[proposal.tokenId] ?? 0) + proposal.amount } : state.stakingRewardReserves,
     proposals: state.proposals.map(p => p.id === proposalId ? updated : p),
     auditLog: [...state.auditLog, { id: proposalId, action: "executed", actor: "timelock", at: now, status: "executed" }]
   };
