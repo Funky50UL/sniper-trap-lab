@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createTreasuryGovernance, submitGovernedTransfer, approveTreasuryProposal,
-  executeTreasuryProposal, cancelTreasuryProposal
+  executeTreasuryProposal, cancelTreasuryProposal, recordStakingRewardPayout
 } from "../src/engine/treasury-governance.js";
 
 const balances = { liquidity: 50, developers: 20, burn: 10, reserve: 20 };
@@ -85,4 +85,43 @@ test("custom threshold and delay are applied without changing selected quorum", 
   const next = submitGovernedTransfer(state, { from: "liquidity", to: "reserve", amount: 25, now: at });
   assert.equal(next.proposals[0].executeAfter, at + 12 * 3600000);
   assert.equal(state.config.requiredApprovals, 3);
+});
+
+test("staking reward reserve funding moves treasury funds and tracks token allocation", () => {
+  const initial = { liquidity: 50, developers: 20, burn: 10, reserve: 20 };
+  let state = createTreasuryGovernance(initial, { mode: "off" });
+  state = submitGovernedTransfer(state, { from: "reserve", to: "stakingRewards", tokenId: "TOKEN-1", amount: 5, now: at });
+  assert.equal(state.treasury.balances.reserve, 15);
+  assert.equal(state.treasury.balances.stakingRewards, 5);
+  assert.equal(state.stakingRewardReserves["TOKEN-1"], 5);
+  assert.equal(state.treasury.total, 100);
+});
+
+test("large staking reward funding follows guardian quorum and timelock", () => {
+  let state = createTreasuryGovernance({ liquidity: 50, developers: 20, burn: 10, reserve: 20 });
+  state = submitGovernedTransfer(state, { from: "reserve", to: "stakingRewards", tokenId: "TOKEN-2", amount: 10, proposer: "treasurer", now: at });
+  assert.equal(state.proposals[0].status, "pending");
+  assert.equal(state.stakingRewardReserves["TOKEN-2"] ?? 0, 0);
+  state = approveTreasuryProposal(state, { proposalId: 1, approver: "guardian-1", now: at + 1 });
+  state = approveTreasuryProposal(state, { proposalId: 1, approver: "guardian-2", now: at + 2 });
+  state = executeTreasuryProposal(state, { proposalId: 1, now: at + 72 * 3600000 });
+  assert.equal(state.stakingRewardReserves["TOKEN-2"], 10);
+  assert.equal(state.treasury.balances.stakingRewards, 10);
+});
+
+test("staking reward payout debits both token reserve and treasury bucket", () => {
+  let state = createTreasuryGovernance({ liquidity: 50, developers: 20, burn: 10, reserve: 20 }, { mode: "off" });
+  state = submitGovernedTransfer(state, { from: "reserve", to: "stakingRewards", tokenId: "TOKEN-1", amount: 8, now: at });
+  state = recordStakingRewardPayout(state, { tokenId: "TOKEN-1", amount: 3, now: at + 1 });
+  assert.equal(state.stakingRewardReserves["TOKEN-1"], 5);
+  assert.equal(state.treasury.balances.stakingRewards, 5);
+  assert.equal(state.treasury.total, 97);
+  assert.equal(state.treasury.ledger.at(-1).action, "staking-reward-payout");
+  assert.throws(() => recordStakingRewardPayout(state, { tokenId: "TOKEN-1", amount: 6, now: at + 2 }), /Insufficient/);
+});
+
+test("staking reward funding cannot bypass the reserve bucket or drain the reward pool manually", () => {
+  const state = createTreasuryGovernance(balances, { mode: "off" });
+  assert.throws(() => submitGovernedTransfer(state, { from: "liquidity", to: "stakingRewards", tokenId: "T", amount: 1, now: at }), /only be funded from the reserve/);
+  assert.throws(() => submitGovernedTransfer(state, { from: "stakingRewards", to: "reserve", amount: 1, now: at }), /only leave through a reward claim/);
 });
