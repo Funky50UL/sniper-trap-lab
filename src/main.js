@@ -151,7 +151,7 @@ function renderTreasuryManager() {
   if (!treasuryManager) return;
   for (const key of Object.keys(bucketLabels)) $(`bucket${key[0].toUpperCase()}${key.slice(1)}`).textContent = fmt(treasuryManager.balances[key]);
   $("treasuryBalance").textContent = fmt(treasuryManager.total);
-  $("transferLedger").innerHTML = treasuryManager.ledger.slice().reverse().map(entry => `<tr><td>${entry.id}</td><td>${bucketLabels[entry.from]}</td><td>${bucketLabels[entry.to]}</td><td>${fmt(entry.amount)}</td><td>${fmt(entry.totalAfter)}</td></tr>`).join("") || '<tr><td colspan="5">No transfers yet.</td></tr>';
+  $("transferLedger").innerHTML = treasuryManager.ledger.slice().reverse().map(entry => `<tr><td>${entry.id}</td><td>${bucketLabels[entry.from]}</td><td>${(entry.to === "paid" ? "Paid out" : bucketLabels[entry.to])}</td><td>${fmt(entry.amount)}</td><td>${fmt(entry.totalAfter)}</td></tr>`).join("") || '<tr><td colspan="5">No transfers yet.</td></tr>';
   renderGovernance();
 }
 function renderLiquidityAccessAudit() {
