@@ -3,6 +3,7 @@ import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryPropos
 import { runTrapTournament } from "./traps/trap-engine.js";
 import { createLiquidityAccess, authorizeLiquidityAction } from "./engine/liquidity-access.js";
 import { createTokenBurnPolicy, submitTokenBurn } from "./engine/token-burn.js";
+import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake } from "./engine/staking-access.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
@@ -91,6 +92,21 @@ app.innerHTML = `
         <h4>Token burn audit</h4>
         <div class="table-wrap"><table><thead><tr><th>Wallet</th><th>Token</th><th>Amount</th><th>Result</th><th>Time</th></tr></thead><tbody id="burnAudit"><tr><td colspan="5">No burn attempts yet.</td></tr></tbody></table></div>
       </div>
+      <div class="governance-panel">
+        <h3>Staking access</h3>
+        <p class="hint">Team wallets control staking periods. When a period is open, every wallet with a simulated token balance may stake. Closing a period blocks new deposits but does not lock withdrawals or erase existing stakes. No rewards are modeled in this version.</p>
+        <label>Staking access mode<select id="stakingAccessMode"><option value="off" selected>Off — staking disabled</option><option value="team-only">Team controlled periods — all users may stake</option></select></label>
+        <div class="governance-actions"><button id="openStakingPeriod" class="secondary">Open period</button><button id="closeStakingPeriod" class="danger">Close period</button></div>
+        <p id="stakingPeriodStatus" class="hint" aria-live="polite">Run a market simulation to initialize staking.</p>
+        <label>Team manager wallet<input id="stakingManagerWallet" type="text" placeholder="Must be in the shared team allowlist"></label>
+        <label>Participant wallet<input id="stakingWallet" type="text" placeholder="Simulated wallet, e.g. bot-1"></label>
+        <label>Token<select id="stakingToken"><option value="TOKEN-1">TOKEN-1</option></select></label>
+        <label>Amount<input id="stakingAmount" type="number" min="0.00000001" step="any" placeholder="Token amount"></label>
+        <div class="governance-actions"><button id="submitStake" class="secondary">Stake tokens</button><button id="withdrawStake" class="secondary">Withdraw tokens</button></div>
+        <div class="metrics"><div><small>Total staked</small><strong id="stakingTotal">—</strong></div><div><small>Participant stake</small><strong id="stakingWalletTotal">—</strong></div></div>
+        <h4>Staking audit</h4>
+        <div class="table-wrap"><table><thead><tr><th>Action</th><th>Wallet</th><th>Token</th><th>Amount</th><th>Result</th><th>Reason</th></tr></thead><tbody id="stakingAudit"><tr><td colspan="6">No staking actions yet.</td></tr></tbody></table></div>
+      </div>
       <h3>Proposal & audit ledger</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Transfer</th><th>Amount</th><th>Proposer</th><th>Approvals</th><th>Status</th><th>Unlock</th></tr></thead><tbody id="proposalLedger"><tr><td colspan="7">No proposals.</td></tr></tbody></table></div>
       <h3>Governance audit log</h3><div class="table-wrap"><table><thead><tr><th>Proposal</th><th>Action</th><th>Actor</th><th>Time</th><th>Status</th></tr></thead><tbody id="governanceAudit"><tr><td colspan="5">No governance actions.</td></tr></tbody></table></div>
       <h3>Transfer history</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>From</th><th>To</th><th>Amount</th><th>Total after</th></tr></thead><tbody id="transferLedger"><tr><td colspan="5">No transfers yet.</td></tr></tbody></table></div>
@@ -121,7 +137,7 @@ const pct = value => `${value.toFixed(1)}%`;
 let treasuryManager = null;
 let governanceState = null;
 let liquidityAccessState = null;
-let tokenBurnState = null;
+let tokenBurnState = null;\nlet stakingState = null;
 let simulationClock = Date.now();
 const bucketLabels = { liquidity: "Liquidity", developers: "Developers", burn: "Burn", reserve: "Reserve" };
 function renderTreasuryManager() {
@@ -194,6 +210,16 @@ $("run").addEventListener("click", () => {
     $("burnToken").innerHTML = tokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No held tokens</option>';
     renderTokenBurn();
     $("burnStatus").textContent = "Burn policy initialized: " + tokenBurnState.config.mode + ". Shared team allowlist contains " + tokenBurnState.config.teamWallets.length + " wallet(s).";
+    const stakingBalances = Object.fromEntries(result.bots.map(bot => [bot.id, bot.holdings]));
+    stakingState = createStakingAccess({
+      mode: $("stakingAccessMode").value,
+      teamWallets: $("teamWallets").value.split(/\r?\n/).map(wallet => wallet.trim()).filter(Boolean),
+      balances: stakingBalances
+    });
+    const stakingTokenIds = [...new Set(Object.values(stakingBalances).flatMap(tokens => Object.keys(tokens)))].sort();
+    $("stakingToken").innerHTML = stakingTokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No held tokens</option>';
+    $("stakingPeriodStatus").textContent = "Staking initialized: " + stakingState.config.mode + " · period closed · " + stakingState.config.teamWallets.length + " team wallet(s).";
+    renderStaking();
     treasuryManager = governanceState.treasury;
     simulationClock = Date.now();
     $("transferStatus").textContent = "Treasury initialized. Transfers are virtual and recorded in the ledger.";
@@ -263,7 +289,52 @@ $("checkLiquidityAccess").addEventListener("click", () => {
     $("liquidityAccessStatus").textContent = error.message;
   }
 });
-$("burnToken").addEventListener("change", renderTokenBurn);
+
+function renderStaking() {
+  if (!stakingState) return;
+  const tokenId = $("stakingToken").value;
+  const wallet = $("stakingWallet").value.trim();
+  $("stakingTotal").textContent = fmt(stakingState.totalStaked[tokenId] ?? 0);
+  $("stakingWalletTotal").textContent = fmt(stakingState.staked[wallet]?.[tokenId] ?? 0);
+  $("stakingPeriodStatus").textContent = "Mode: " + stakingState.config.mode + " · period: " + stakingState.period.status + " · team controls period; all wallets may stake while open.";
+  $("openStakingPeriod").disabled = !stakingState || stakingState.config.mode === "off" || stakingState.period.status === "open";
+  $("closeStakingPeriod").disabled = !stakingState || stakingState.period.status === "closed";
+  $("stakingAudit").innerHTML = stakingState.auditLog.slice().reverse().map(entry =>
+    '<tr><td>' + entry.action + '</td><td>' + entry.wallet + '</td><td>' + (entry.tokenId || "—") + '</td><td>' + (entry.amount === undefined ? "—" : fmt(entry.amount)) + '</td><td class="' + (entry.allowed ? "positive" : "negative") + '">' + (entry.allowed ? "Allowed" : "Blocked") + '</td><td>' + entry.reason + '</td></tr>'
+  ).join("") || '<tr><td colspan="6">No staking actions yet.</td></tr>';
+}
+function updateStaking(action) {
+  try {
+    if (!stakingState) throw new Error("Run a market simulation first.");
+    const result = setStakingPeriod(stakingState, { action, wallet: $("stakingManagerWallet").value, now: simulationClock });
+    stakingState = result.state;
+    $("stakingPeriodStatus").textContent = (result.allowed ? "SUCCESS — " : "BLOCKED — ") + result.reason;
+    renderStaking();
+  } catch (error) { $("stakingPeriodStatus").textContent = error.message; }
+}
+$("openStakingPeriod").addEventListener("click", () => updateStaking("open"));
+$("closeStakingPeriod").addEventListener("click", () => updateStaking("close"));
+$("stakingWallet").addEventListener("input", renderStaking);
+$("stakingToken").addEventListener("change", renderStaking);
+$("submitStake").addEventListener("click", () => {
+  try {
+    if (!stakingState) throw new Error("Run a market simulation first.");
+    const result = submitStake(stakingState, { wallet: $("stakingWallet").value, tokenId: $("stakingToken").value, amount: Number($("stakingAmount").value), now: simulationClock });
+    stakingState = result.state;
+    $("stakingPeriodStatus").textContent = (result.allowed ? "STAKE ACCEPTED — " : "STAKE BLOCKED — ") + result.reason;
+    renderStaking();
+  } catch (error) { $("stakingPeriodStatus").textContent = error.message; }
+});
+$("withdrawStake").addEventListener("click", () => {
+  try {
+    if (!stakingState) throw new Error("Run a market simulation first.");
+    const result = withdrawStake(stakingState, { wallet: $("stakingWallet").value, tokenId: $("stakingToken").value, amount: Number($("stakingAmount").value), now: simulationClock });
+    stakingState = result.state;
+    $("stakingPeriodStatus").textContent = (result.allowed ? "WITHDRAWAL ACCEPTED — " : "WITHDRAWAL BLOCKED — ") + result.reason;
+    renderStaking();
+  } catch (error) { $("stakingPeriodStatus").textContent = error.message; }
+});
+\n$("burnToken").addEventListener("change", renderTokenBurn);
 $("submitBurn").addEventListener("click", () => {
   try {
     if (!tokenBurnState) throw new Error("Run a market simulation first.");
