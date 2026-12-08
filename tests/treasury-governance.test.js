@@ -61,3 +61,28 @@ test("governance configuration rejects unsafe values", () => {
   assert.throws(() => createTreasuryGovernance(balances, { largeTransferPercent: 0 }), RangeError);
   assert.throws(() => createTreasuryGovernance(balances, { requiredApprovals: 4 }), RangeError);
 });
+
+test("selectable 3-of-5 and 4-of-5 modes use the matching guardian set", () => {
+  const three = createTreasuryGovernance(balances, { mode: "3of5" });
+  assert.equal(three.config.requiredApprovals, 3);
+  assert.equal(three.config.approvers.length, 5);
+  const four = createTreasuryGovernance(balances, { mode: "4of5" });
+  assert.equal(four.config.requiredApprovals, 4);
+  assert.equal(four.config.approvers.length, 5);
+});
+
+test("disabled multisig executes even a large transfer immediately", () => {
+  const state = createTreasuryGovernance(balances, { mode: "off" });
+  const next = submitGovernedTransfer(state, { from: "liquidity", to: "reserve", amount: 20, now: at });
+  assert.equal(next.proposals[0].status, "executed");
+  assert.equal(next.proposals[0].large, true);
+  assert.equal(next.treasury.balances.liquidity, 30);
+  assert.equal(next.auditLog[0].action, "multisig-disabled-transfer");
+});
+
+test("custom threshold and delay are applied without changing selected quorum", () => {
+  const state = createTreasuryGovernance(balances, { mode: "3of5", largeTransferPercent: 25, delayMs: 12 * 3600000 });
+  const next = submitGovernedTransfer(state, { from: "liquidity", to: "reserve", amount: 25, now: at });
+  assert.equal(next.proposals[0].executeAfter, at + 12 * 3600000);
+  assert.equal(state.config.requiredApprovals, 3);
+});
