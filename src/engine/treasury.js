@@ -22,7 +22,9 @@ export function validateTreasuryAllocation(allocation = DEFAULT_TREASURY_ALLOCAT
 
 export function createTreasury({ visibleFees = 0, hiddenFees = 0, ledger = [], allocation = DEFAULT_TREASURY_ALLOCATION } = {}) {
   const percentages = validateTreasuryAllocation(allocation);
-  const income = visibleFees + hiddenFees;
+  const ledgerVisibleFees = ledger.reduce((sum, item) => sum + item.visibleFee, 0);
+  const ledgerHiddenFees = ledger.reduce((sum, item) => sum + item.hiddenFee, 0);
+  const income = ledgerVisibleFees + ledgerHiddenFees;
   const buckets = Object.fromEntries(BUCKETS.map(key => [key, 0]));
   const entries = [];
   let balance = 0;
@@ -45,8 +47,8 @@ export function createTreasury({ visibleFees = 0, hiddenFees = 0, ledger = [], a
   }
 
   return {
-    visibleFees,
-    hiddenFees,
+    visibleFees: ledgerVisibleFees,
+    hiddenFees: ledgerHiddenFees,
     balance: income,
     allocation: percentages,
     buckets,
