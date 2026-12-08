@@ -120,7 +120,7 @@ export function runSimulation({
     const equity = bot.cash + markedHoldings;
     const pnl = equity - bot.initialCash;
     return {
-      id: bot.id, type: bot.type, initialCash: bot.initialCash,
+      id: bot.id, type: bot.type, initialCash: bot.initialCash, holdings: Object.fromEntries(bot.holdings),
       cash: bot.cash, markedHoldings, equity, pnl,
       pnlPct: bot.initialCash ? pnl / bot.initialCash * 100 : 0,
       buys: bot.buyCount, sells: bot.sellCount, feesPaid: bot.realizedFees, visibleFeesPaid: bot.visibleFees, hiddenFeesPaidQuote: bot.hiddenFeesQuote
