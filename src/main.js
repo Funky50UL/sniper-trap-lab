@@ -309,7 +309,10 @@ function renderStaking() {
   const wallet = $("stakingWallet").value.trim();
   $("stakingTotal").textContent = fmt(stakingState.totalStaked[tokenId] ?? 0);
   $("stakingWalletTotal").textContent = fmt(stakingState.staked[wallet]?.[tokenId] ?? 0);
-  const rewardPreview = stakingRewardsState ? previewStakingReward(stakingState, stakingRewardsState, { wallet, tokenId, now: simulationClock }) : { accrued: 0, reserve: 0 };\n  $("stakingRewardPreview").textContent = fmt(rewardPreview.accrued);\n  $("stakingReserve").textContent = fmt(rewardPreview.reserve);\n  $("stakingPaid").textContent = fmt(stakingRewardsState?.paidByToken[tokenId] ?? 0);
+  const rewardPreview = stakingRewardsState ? previewStakingReward(stakingState, stakingRewardsState, { wallet, tokenId, now: simulationClock }) : { accrued: 0, reserve: 0 };
+  $("stakingRewardPreview").textContent = fmt(rewardPreview.accrued);
+  $("stakingReserve").textContent = fmt(rewardPreview.reserve);
+  $("stakingPaid").textContent = fmt(stakingRewardsState?.paidByToken[tokenId] ?? 0);
   $("stakingPeriodStatus").textContent = "Mode: " + stakingState.config.mode + " · period: " + stakingState.period.status + " · team controls period; all wallets may stake while open.";
   $("openStakingPeriod").disabled = !stakingState || stakingState.config.mode === "off" || stakingState.period.status === "open";
   $("closeStakingPeriod").disabled = !stakingState || stakingState.period.status === "closed";
@@ -358,7 +361,7 @@ $("withdrawStake").addEventListener("click", () => {
     renderStaking();
   } catch (error) { $("stakingPeriodStatus").textContent = error.message; }
 });
-\n$("burnToken").addEventListener("change", renderTokenBurn);
+$("burnToken").addEventListener("change", renderTokenBurn);
 $("submitBurn").addEventListener("click", () => {
   try {
     if (!tokenBurnState) throw new Error("Run a market simulation first.");
