@@ -31,6 +31,10 @@ app.innerHTML = `
         <div><small>Detection score</small><strong id="score">—</strong></div>
       </div>
       <div class="submetrics"><span>Buy trades: <b id="buys">—</b></span><span>Sell trades: <b id="sells">—</b></span><span>Visible fees: <b id="visibleFees">—</b></span><span>Hidden fees: <b id="hiddenFees">—</b></span><span>Total fees: <b id="fees">—</b></span></div>
+      <div class="divider"></div>
+      <div class="section-head"><h2>Project fee treasury</h2><span class="pill">SIMULATED VAULT</span></div>
+      <div class="metrics treasury-metrics"><div><small>Treasury balance</small><strong id="treasuryBalance">—</strong></div><div><small>Visible fee income</small><strong id="treasuryVisible">—</strong></div><div><small>Hidden fee income</small><strong id="treasuryHidden">—</strong></div></div>
+      <h3>Fee collection ledger</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Side</th><th>Wallet</th><th>Visible fee</th><th>Hidden fee</th><th>Total credit</th><th>Vault balance</th></tr></thead><tbody id="treasuryLedger"><tr><td colspan="7">Run a market simulation.</td></tr></tbody></table></div>
       <h3>Market states</h3><div id="markets" class="market-list"></div>
       <h3>Detection signals</h3><ul id="signals"><li>Run an experiment to begin.</li></ul>
       <h3>Top and bottom bot PnL</h3><div class="table-wrap"><table><thead><tr><th>Bot</th><th>Strategy</th><th>Equity</th><th>PnL</th><th>PnL %</th></tr></thead><tbody id="portfolios"></tbody></table></div>
@@ -75,6 +79,10 @@ $("run").addEventListener("click", () => {
     $("fees").textContent = fmt(result.summary.feesQuoteEquivalent);
     $("visibleFees").textContent = fmt(result.summary.visibleFeesQuoteEquivalent);
     $("hiddenFees").textContent = fmt(result.summary.hiddenFeesQuoteEquivalent);
+    $("treasuryBalance").textContent = fmt(result.treasury.balance);
+    $("treasuryVisible").textContent = fmt(result.treasury.visibleFees);
+    $("treasuryHidden").textContent = fmt(result.treasury.hiddenFees);
+    $("treasuryLedger").innerHTML = result.treasury.ledger.slice(-30).reverse().map(e => `<tr><td>${e.id}</td><td>${e.side.toUpperCase()}</td><td>${e.walletId}</td><td>${fmt(e.visibleFee)}</td><td>${fmt(e.hiddenFee)}</td><td>${fmt(e.totalFee)}</td><td>${fmt(e.balanceAfter)}</td></tr>`).join("") || "<tr><td colspan=\"7\">No fee income collected.</td></tr>";
     $("markets").innerHTML = result.markets.map(m => `<div class="market"><b>${m.tokenId}</b><span>Start: ${m.initialPrice.toFixed(6)}</span><span>Final: ${m.spotPrice.toFixed(6)}</span><span>Quote reserve: ${fmt(m.quoteReserve)}</span></div>`).join("");
     $("signals").innerHTML = result.detection.signals.length ? result.detection.signals.map(s => `<li>${s}</li>`).join("") : "<li>No high-intensity signals detected.</li>";
     const ranked = [...result.bots].sort((a,b) => b.pnl - a.pnl);
