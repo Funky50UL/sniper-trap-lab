@@ -23,6 +23,8 @@ export function createTreasuryManager(initialBalances = {}) {
 export function transferTreasuryFunds(manager, { from, to, amount } = {}) {
   if (!manager || typeof manager !== "object") throw new TypeError("Treasury manager state is required");
   if (!BUCKETS.includes(from) || !BUCKETS.includes(to)) throw new RangeError("Unknown treasury bucket");
+  if (from === "stakingRewards") throw new RangeError("Staking reward funds can only leave through an audited reward claim");
+  if (to === "stakingRewards" && from !== "reserve") throw new RangeError("Staking reward funds must come from the reserve bucket");
   if (from === to) throw new RangeError("Source and destination must be different");
   if (!Number.isFinite(amount) || amount <= 0) throw new RangeError("Transfer amount must be positive and finite");
 
