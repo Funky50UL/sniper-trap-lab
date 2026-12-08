@@ -1,6 +1,7 @@
 import { runSimulation } from "./engine/simulator.js";
 import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal } from "./engine/treasury-governance.js";
 import { runTrapTournament } from "./traps/trap-engine.js";
+import { createLiquidityAccess, authorizeLiquidityAction } from "./engine/liquidity-access.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
@@ -64,6 +65,18 @@ app.innerHTML = `
       <div class="governance-actions"><button id="approveProposal" class="secondary">Approve</button><button id="executeProposal" class="secondary">Execute if ready</button><button id="cancelProposal" class="danger">Cancel</button><button id="advanceClock" class="secondary">Advance clock +72h</button></div>
       <p id="governanceStatus" class="hint" aria-live="polite">Governance controls initialize after simulation.</p>
       </div>
+      <div class="governance-panel">
+        <h3>Liquidity pool access</h3>
+        <p class="hint">Optional restriction. In team-only mode, only listed team wallets may create pools or add liquidity. Buying and selling remain open to everyone. Applied on the next simulation run.</p>
+        <label>Liquidity access mode<select id="liquidityAccessMode"><option value="off" selected>Disabled — unrestricted</option><option value="team-only">Team only — pool creation and liquidity additions</option></select></label>
+        <label>Team wallet allowlist (one wallet address per line)<textarea id="teamWallets" rows="4" placeholder="EQ...&#10;UQ..."></textarea></label>
+        <label>Test wallet address<input id="accessTestWallet" type="text" placeholder="Enter a wallet address"></label>
+        <label>Test action<select id="accessTestAction"><option value="create-pool">Create pool</option><option value="add-liquidity">Add liquidity</option><option value="buy">Buy token</option><option value="sell">Sell token</option></select></label>
+        <button id="checkLiquidityAccess" class="secondary">Check simulated permission</button>
+        <p id="liquidityAccessStatus" class="hint" aria-live="polite">Run a simulation to initialize this policy.</p>
+        <h4>Liquidity access audit</h4>
+        <div class="table-wrap"><table><thead><tr><th>Action</th><th>Wallet</th><th>Result</th><th>Reason</th></tr></thead><tbody id="liquidityAccessAudit"><tr><td colspan="4">No access checks yet.</td></tr></tbody></table></div>
+      </div>
       <h3>Proposal & audit ledger</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Transfer</th><th>Amount</th><th>Proposer</th><th>Approvals</th><th>Status</th><th>Unlock</th></tr></thead><tbody id="proposalLedger"><tr><td colspan="7">No proposals.</td></tr></tbody></table></div>
       <h3>Governance audit log</h3><div class="table-wrap"><table><thead><tr><th>Proposal</th><th>Action</th><th>Actor</th><th>Time</th><th>Status</th></tr></thead><tbody id="governanceAudit"><tr><td colspan="5">No governance actions.</td></tr></tbody></table></div>
       <h3>Transfer history</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>From</th><th>To</th><th>Amount</th><th>Total after</th></tr></thead><tbody id="transferLedger"><tr><td colspan="5">No transfers yet.</td></tr></tbody></table></div>
@@ -93,6 +106,8 @@ const fmt = value => Number(value).toLocaleString(undefined, { maximumFractionDi
 const pct = value => `${value.toFixed(1)}%`;
 let treasuryManager = null;
 let governanceState = null;
+let liquidityAccessState = null;
+let liquidityAccessState = null;
 let simulationClock = Date.now();
 const bucketLabels = { liquidity: "Liquidity", developers: "Developers", burn: "Burn", reserve: "Reserve" };
 function renderTreasuryManager() {
@@ -101,6 +116,12 @@ function renderTreasuryManager() {
   $("treasuryBalance").textContent = fmt(treasuryManager.total);
   $("transferLedger").innerHTML = treasuryManager.ledger.slice().reverse().map(entry => `<tr><td>${entry.id}</td><td>${bucketLabels[entry.from]}</td><td>${bucketLabels[entry.to]}</td><td>${fmt(entry.amount)}</td><td>${fmt(entry.totalAfter)}</td></tr>`).join("") || '<tr><td colspan="5">No transfers yet.</td></tr>';
   renderGovernance();
+}
+function renderLiquidityAccessAudit() {
+  if (!liquidityAccessState) return;
+  $("liquidityAccessAudit").innerHTML = liquidityAccessState.auditLog.slice().reverse().map(entry =>
+    '<tr><td>' + entry.action + '</td><td>' + entry.wallet + '</td><td class="' + (entry.allowed ? "positive" : "negative") + '">' + (entry.allowed ? "Allowed" : "Blocked") + '</td><td>' + entry.reason + '</td></tr>'
+  ).join("") || '<tr><td colspan="4">No access checks yet.</td></tr>';
 }
 function renderGovernance() {
   if (!governanceState) return;
@@ -134,6 +155,12 @@ $("run").addEventListener("click", () => {
       treasuryAllocation: readAllocation(), seed: Number($("seed").value)
     });
     governanceState = createTreasuryGovernance(result.treasury.buckets, { mode: $("governanceMode").value, largeTransferPercent: Number($("largeTransferPercent").value), delayMs: Number($("timelockHours").value) * 60 * 60 * 1000 });
+    liquidityAccessState = createLiquidityAccess({
+      mode: $("liquidityAccessMode").value,
+      teamWallets: $("teamWallets").value.split(/\r?\n/).map(wallet => wallet.trim()).filter(Boolean)
+    });
+    $("liquidityAccessStatus").textContent = "Policy initialized: " + liquidityAccessState.config.mode + " · " + liquidityAccessState.config.teamWallets.length + " team wallet(s).";
+    renderLiquidityAccessAudit();
     treasuryManager = governanceState.treasury;
     simulationClock = Date.now();
     $("transferStatus").textContent = "Treasury initialized. Transfers are virtual and recorded in the ledger.";
@@ -188,6 +215,21 @@ $("transferFunds").addEventListener("click", () => {
   }
 });
 
+$("checkLiquidityAccess").addEventListener("click", () => {
+  try {
+    if (!liquidityAccessState) throw new Error("Run a market simulation first.");
+    const result = authorizeLiquidityAction(liquidityAccessState, {
+      action: $("accessTestAction").value,
+      wallet: $("accessTestWallet").value,
+      now: simulationClock
+    });
+    liquidityAccessState = result.state;
+    $("liquidityAccessStatus").textContent = (result.allowed ? "ALLOWED — " : "BLOCKED — ") + result.reason;
+    renderLiquidityAccessAudit();
+  } catch (error) {
+    $("liquidityAccessStatus").textContent = error.message;
+  }
+});
 function selectedProposalId() { const value = Number($("proposalSelect").value); return Number.isInteger(value) && value > 0 ? value : null; }
 $("approveProposal").addEventListener("click", () => {
   try { const proposalId = selectedProposalId(); if (!governanceState || !proposalId) throw new Error("Select a proposal first.");
