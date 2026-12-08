@@ -4,6 +4,7 @@ import { runTrapTournament } from "./traps/trap-engine.js";
 import { createLiquidityAccess, authorizeLiquidityAction } from "./engine/liquidity-access.js";
 import { createTokenBurnPolicy, submitTokenBurn } from "./engine/token-burn.js";
 import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake } from "./engine/staking-access.js";
+import { createStakingRewards, previewStakingReward, claimStakingRewards } from "./engine/staking-rewards.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
@@ -94,16 +95,19 @@ app.innerHTML = `
       </div>
       <div class="governance-panel">
         <h3>Staking access</h3>
-        <p class="hint">Team wallets control staking periods. When a period is open, every wallet with a simulated token balance may stake. Closing a period blocks new deposits but does not lock withdrawals or erase existing stakes. No rewards are modeled in this version.</p>
+        <p class="hint">Team wallets control periods. Everyone may stake while open. Rewards use simple APR from a finite reserve; principal unlocks after the configured lock period. All amounts and claims are simulated.</p>
         <label>Staking access mode<select id="stakingAccessMode"><option value="off" selected>Off — staking disabled</option><option value="team-only">Team controlled periods — all users may stake</option></select></label>
         <div class="governance-actions"><button id="openStakingPeriod" class="secondary">Open period</button><button id="closeStakingPeriod" class="danger">Close period</button></div>
         <p id="stakingPeriodStatus" class="hint" aria-live="polite">Run a market simulation to initialize staking.</p>
+        <label>Annual reward rate (APR %)<input id="stakingApr" type="number" min="0" max="1000" step="0.1" value="10"></label>
+        <label>Lock period (hours)<input id="stakingLockHours" type="number" min="0" max="87600" step="1" value="168"></label>
+        <label>Reward reserve per token<input id="stakingRewardReserve" type="number" min="0" step="any" value="1000"></label>
         <label>Team manager wallet<input id="stakingManagerWallet" type="text" placeholder="Must be in the shared team allowlist"></label>
         <label>Participant wallet<input id="stakingWallet" type="text" placeholder="Simulated wallet, e.g. bot-1"></label>
         <label>Token<select id="stakingToken"><option value="TOKEN-1">TOKEN-1</option></select></label>
         <label>Amount<input id="stakingAmount" type="number" min="0.00000001" step="any" placeholder="Token amount"></label>
-        <div class="governance-actions"><button id="submitStake" class="secondary">Stake tokens</button><button id="withdrawStake" class="secondary">Withdraw tokens</button></div>
-        <div class="metrics"><div><small>Total staked</small><strong id="stakingTotal">—</strong></div><div><small>Participant stake</small><strong id="stakingWalletTotal">—</strong></div></div>
+        <div class="governance-actions"><button id="submitStake" class="secondary">Stake tokens</button><button id="withdrawStake" class="secondary">Withdraw tokens</button><button id="claimStakingRewards" class="secondary">Claim rewards</button></div>
+        <div class="metrics"><div><small>Total staked</small><strong id="stakingTotal">—</strong></div><div><small>Participant stake</small><strong id="stakingWalletTotal">—</strong></div><div><small>Unclaimed rewards</small><strong id="stakingRewardPreview">—</strong></div><div><small>Reward reserve</small><strong id="stakingReserve">—</strong></div><div><small>Rewards paid</small><strong id="stakingPaid">—</strong></div></div>
         <h4>Staking audit</h4>
         <div class="table-wrap"><table><thead><tr><th>Action</th><th>Wallet</th><th>Token</th><th>Amount</th><th>Result</th><th>Reason</th></tr></thead><tbody id="stakingAudit"><tr><td colspan="6">No staking actions yet.</td></tr></tbody></table></div>
       </div>
@@ -138,6 +142,7 @@ let treasuryManager = null;
 let governanceState = null;
 let liquidityAccessState = null;
 let tokenBurnState = null;\nlet stakingState = null;
+let stakingRewardsState = null;
 let simulationClock = Date.now();
 const bucketLabels = { liquidity: "Liquidity", developers: "Developers", burn: "Burn", reserve: "Reserve" };
 function renderTreasuryManager() {
@@ -295,7 +300,7 @@ function renderStaking() {
   const tokenId = $("stakingToken").value;
   const wallet = $("stakingWallet").value.trim();
   $("stakingTotal").textContent = fmt(stakingState.totalStaked[tokenId] ?? 0);
-  $("stakingWalletTotal").textContent = fmt(stakingState.staked[wallet]?.[tokenId] ?? 0);
+  $("stakingWalletTotal").textContent = fmt(stakingState.staked[wallet]?.[tokenId] ?? 0);\n  const rewardPreview = stakingRewardsState ? previewStakingReward(stakingState, stakingRewardsState, { wallet, tokenId, now: simulationClock }) : { accrued: 0, reserve: 0 };\n  $("stakingRewardPreview").textContent = fmt(rewardPreview.accrued);\n  $("stakingReserve").textContent = fmt(rewardPreview.reserve);\n  $("stakingPaid").textContent = fmt(stakingRewardsState?.paidByToken[tokenId] ?? 0);
   $("stakingPeriodStatus").textContent = "Mode: " + stakingState.config.mode + " · period: " + stakingState.period.status + " · team controls period; all wallets may stake while open.";
   $("openStakingPeriod").disabled = !stakingState || stakingState.config.mode === "off" || stakingState.period.status === "open";
   $("closeStakingPeriod").disabled = !stakingState || stakingState.period.status === "closed";
@@ -322,6 +327,16 @@ $("submitStake").addEventListener("click", () => {
     const result = submitStake(stakingState, { wallet: $("stakingWallet").value, tokenId: $("stakingToken").value, amount: Number($("stakingAmount").value), now: simulationClock });
     stakingState = result.state;
     $("stakingPeriodStatus").textContent = (result.allowed ? "STAKE ACCEPTED — " : "STAKE BLOCKED — ") + result.reason;
+    renderStaking();
+  } catch (error) { $("stakingPeriodStatus").textContent = error.message; }
+});
+$("claimStakingRewards").addEventListener("click", () => {
+  try {
+    if (!stakingState || !stakingRewardsState) throw new Error("Run a market simulation first.");
+    const result = claimStakingRewards(stakingState, stakingRewardsState, { wallet: $("stakingWallet").value, tokenId: $("stakingToken").value, now: simulationClock });
+    stakingState = result.stakingState;
+    stakingRewardsState = result.rewardsState;
+    $("stakingPeriodStatus").textContent = (result.allowed ? "REWARDS CLAIMED — " : "CLAIM BLOCKED — ") + result.reason;
     renderStaking();
   } catch (error) { $("stakingPeriodStatus").textContent = error.message; }
 });
