@@ -85,14 +85,17 @@ export function setStakingPeriod(state, { action, wallet, now = Date.now() } = {
   return { state: { ...state, period, auditLog: [...state.auditLog, entry] }, allowed: true, reason, entry };
 }
 
-export function submitStake(state, { wallet, tokenId, amount, tierId = "flex", now = Date.now() } = {}) {
+export function submitStake(state, { wallet, tokenId, amount, tierId = null, now = Date.now() } = {}) {
   if (!state?.config || !state?.balances) throw new TypeError("Staking access state is required");
   if (typeof wallet !== "string" || !wallet.trim()) throw new TypeError("A wallet is required");
   if (typeof tokenId !== "string" || !tokenId.trim()) throw new TypeError("A token ID is required");
   if (!Number.isFinite(amount) || amount <= 0) throw new RangeError("Stake amount must be positive and finite");
   if (!Number.isFinite(now)) throw new TypeError("A finite simulation timestamp is required");
   const actor = wallet.trim(), token = tokenId.trim();
-  const tier = state.config.tiers?.[tierId];
+  const selectedTierId = tierId ?? "custom";
+  const tier = tierId === null
+    ? { label: "Custom", aprBps: null, lockPeriodMs: state.config.lockPeriodMs ?? 0, earlyExitPenaltyBps: 0, rank: 0, vip: "Member" }
+    : state.config.tiers?.[tierId];
   if (!tier) throw new RangeError("Unknown staking tier");
   const balance = state.balances[actor]?.[token] ?? 0;
   const allowed = state.config.mode === "team-only" && state.period.status === "open" && balance + 1e-12 >= amount;
@@ -100,11 +103,11 @@ export function submitStake(state, { wallet, tokenId, amount, tierId = "flex", n
     : state.period.status !== "open" ? "Staking period is closed"
     : balance + 1e-12 < amount ? "Insufficient simulated token balance"
     : "Stake accepted";
-  const entry = { action: "stake", wallet: actor, tokenId: token, tierId, amount, allowed, reason, at: now };
+  const entry = { action: "stake", wallet: actor, tokenId: token, tierId: selectedTierId, amount, allowed, reason, at: now };
   if (!allowed) return { state: { ...state, auditLog: [...state.auditLog, entry] }, allowed, reason, entry };
   const balances = { ...state.balances, [actor]: { ...state.balances[actor], [token]: Math.max(0, balance - amount) } };
   const walletStakes = { ...(state.staked[actor] ?? {}), [token]: (state.staked[actor]?.[token] ?? 0) + amount };
-  const position = { id: state.nextPositionId ?? 1, wallet: actor, tokenId: token, tierId, tierLabel: tier.label, vip: tier.vip, rank: tier.rank, aprBps: tier.aprBps, earlyExitPenaltyBps: tier.earlyExitPenaltyBps, principal: amount, startedAt: now, lockUntil: now + tier.lockPeriodMs, closedAt: null, claimedReward: 0 };
+  const position = { id: state.nextPositionId ?? 1, wallet: actor, tokenId: token, tierId: selectedTierId, tierLabel: tier.label, vip: tier.vip, rank: tier.rank, aprBps: tier.aprBps, earlyExitPenaltyBps: tier.earlyExitPenaltyBps, principal: amount, startedAt: now, lockUntil: now + tier.lockPeriodMs, closedAt: null, claimedReward: 0 };
   const nextState = {
     ...state, balances, staked: { ...state.staked, [actor]: walletStakes },
     totalStaked: { ...state.totalStaked, [token]: (state.totalStaked[token] ?? 0) + amount },
