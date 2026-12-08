@@ -1,5 +1,6 @@
 import { runSimulation } from "./engine/simulator.js";
 import { runTrapTournament } from "./traps/trap-engine.js";
+import { DEFAULT_TREASURY_ALLOCATION } from "./engine/treasury.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
@@ -14,6 +15,13 @@ app.innerHTML = `
       <label>Visible AMM fee (basis points)<input id="fee" type="number" min="0" max="999" value="30"></label>
       <label>Hidden fee (basis points)<input id="hiddenFee" type="number" min="0" max="999" value="50"></label>
       <label>Random seed<input id="seed" type="number" value="42"></label>
+      <h2 class="policy-title">Treasury allocation (%)</h2>
+      <p class="hint allocation-hint">All four shares must total 100%.</p>
+      <label>Liquidity<input id="allocLiquidity" type="number" min="0" max="100" step="0.1" value="40"></label>
+      <label>Developers<input id="allocDevelopers" type="number" min="0" max="100" step="0.1" value="20"></label>
+      <label>Burn<input id="allocBurn" type="number" min="0" max="100" step="0.1" value="20"></label>
+      <label>Reserve<input id="allocReserve" type="number" min="0" max="100" step="0.1" value="20"></label>
+      <div class="allocation-total">Allocation total: <strong id="allocationTotal">100%</strong></div>
       <button id="run">Run market simulation</button>
       <h2 class="policy-title">Trap policy lab</h2>
       <label>Launch guard (ms)<output id="guardOut">250</output><input id="guard" type="range" min="0" max="3000" step="50" value="250"></label>
@@ -33,8 +41,9 @@ app.innerHTML = `
       <div class="submetrics"><span>Buy trades: <b id="buys">—</b></span><span>Sell trades: <b id="sells">—</b></span><span>Visible fees: <b id="visibleFees">—</b></span><span>Hidden fees: <b id="hiddenFees">—</b></span><span>Total fees: <b id="fees">—</b></span></div>
       <div class="divider"></div>
       <div class="section-head"><h2>Project fee treasury</h2><span class="pill">SIMULATED VAULT</span></div>
-      <div class="metrics treasury-metrics"><div><small>Treasury balance</small><strong id="treasuryBalance">—</strong></div><div><small>Visible fee income</small><strong id="treasuryVisible">—</strong></div><div><small>Hidden fee income</small><strong id="treasuryHidden">—</strong></div></div>
-      <h3>Fee collection ledger</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Side</th><th>Wallet</th><th>Visible fee</th><th>Hidden fee</th><th>Total credit</th><th>Vault balance</th></tr></thead><tbody id="treasuryLedger"><tr><td colspan="7">Run a market simulation.</td></tr></tbody></table></div>
+      <div class="metrics treasury-metrics"><div><small>Treasury balance</small><strong id="treasuryBalance">—</strong></div><div><small>Visible fee income</small><strong id="treasuryVisible">—</strong></div><div><small>Hidden fee income</small><strong id="treasuryHidden">—</strong></div><div><small>Unallocated</small><strong id="treasuryUnallocated">—</strong></div></div>
+      <h3>Allocation balances</h3><div class="metrics allocation-metrics"><div><small>Liquidity</small><strong id="bucketLiquidity">—</strong></div><div><small>Developers</small><strong id="bucketDevelopers">—</strong></div><div><small>Burned</small><strong id="bucketBurn">—</strong></div><div><small>Reserve</small><strong id="bucketReserve">—</strong></div></div>
+      <h3>Fee collection ledger</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Side</th><th>Wallet</th><th>Visible fee</th><th>Hidden fee</th><th>Total credit</th><th>Liquidity</th><th>Developers</th><th>Burn</th><th>Reserve</th><th>Vault balance</th></tr></thead><tbody id="treasuryLedger"><tr><td colspan="11">Run a market simulation.</td></tr></tbody></table></div>
       <h3>Market states</h3><div id="markets" class="market-list"></div>
       <h3>Detection signals</h3><ul id="signals"><li>Run an experiment to begin.</li></ul>
       <h3>Top and bottom bot PnL</h3><div class="table-wrap"><table><thead><tr><th>Bot</th><th>Strategy</th><th>Equity</th><th>PnL</th><th>PnL %</th></tr></thead><tbody id="portfolios"></tbody></table></div>
@@ -58,6 +67,11 @@ app.innerHTML = `
 const $ = id => document.getElementById(id);
 const fmt = value => Number(value).toLocaleString(undefined, { maximumFractionDigits: 4 });
 const pct = value => `${value.toFixed(1)}%`;
+const allocationIds = { liquidity: "allocLiquidity", developers: "allocDevelopers", burn: "allocBurn", reserve: "allocReserve" };
+function readAllocation() { return Object.fromEntries(Object.entries(allocationIds).map(([key,id]) => [key, Number($(id).value)])); }
+function updateAllocationTotal() { const total = Object.values(readAllocation()).reduce((sum,value) => sum + value, 0); $("allocationTotal").textContent = `${total.toFixed(1)}%`; $("allocationTotal").classList.toggle("invalid", Math.abs(total - 100) > 1e-9); }
+Object.values(allocationIds).forEach(id => $(id).addEventListener("input", updateAllocationTotal));
+updateAllocationTotal();
 $("tokens").addEventListener("input", () => $("tokenOut").textContent = $("tokens").value);
 $("bots").addEventListener("input", () => $("botOut").textContent = $("bots").value);
 $("guard").addEventListener("input", () => $("guardOut").textContent = $("guard").value);
@@ -82,7 +96,12 @@ $("run").addEventListener("click", () => {
     $("treasuryBalance").textContent = fmt(result.treasury.balance);
     $("treasuryVisible").textContent = fmt(result.treasury.visibleFees);
     $("treasuryHidden").textContent = fmt(result.treasury.hiddenFees);
-    $("treasuryLedger").innerHTML = result.treasury.ledger.slice(-30).reverse().map(e => `<tr><td>${e.id}</td><td>${e.side.toUpperCase()}</td><td>${e.walletId}</td><td>${fmt(e.visibleFee)}</td><td>${fmt(e.hiddenFee)}</td><td>${fmt(e.totalFee)}</td><td>${fmt(e.balanceAfter)}</td></tr>`).join("") || "<tr><td colspan=\"7\">No fee income collected.</td></tr>";
+    $("treasuryUnallocated").textContent = fmt(result.treasury.unallocated);
+    $("bucketLiquidity").textContent = fmt(result.treasury.buckets.liquidity);
+    $("bucketDevelopers").textContent = fmt(result.treasury.buckets.developers);
+    $("bucketBurn").textContent = fmt(result.treasury.buckets.burn);
+    $("bucketReserve").textContent = fmt(result.treasury.buckets.reserve);
+    $("treasuryLedger").innerHTML = result.treasury.ledger.slice(-30).reverse().map(e => `<tr><td>${e.id}</td><td>${e.side.toUpperCase()}</td><td>${e.walletId}</td><td>${fmt(e.visibleFee)}</td><td>${fmt(e.hiddenFee)}</td><td>${fmt(e.totalFee)}</td><td>${fmt(e.allocation.liquidity)}</td><td>${fmt(e.allocation.developers)}</td><td>${fmt(e.allocation.burn)}</td><td>${fmt(e.allocation.reserve)}</td><td>${fmt(e.balanceAfter)}</td></tr>`).join("") || "<tr><td colspan=\"11\">No fee income collected.</td></tr>";
     $("markets").innerHTML = result.markets.map(m => `<div class="market"><b>${m.tokenId}</b><span>Start: ${m.initialPrice.toFixed(6)}</span><span>Final: ${m.spotPrice.toFixed(6)}</span><span>Quote reserve: ${fmt(m.quoteReserve)}</span></div>`).join("");
     $("signals").innerHTML = result.detection.signals.length ? result.detection.signals.map(s => `<li>${s}</li>`).join("") : "<li>No high-intensity signals detected.</li>";
     const ranked = [...result.bots].sort((a,b) => b.pnl - a.pnl);
