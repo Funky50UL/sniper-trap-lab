@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake } from "../src/engine/staking-access.js";
+import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake, earlyExitStake } from "../src/engine/staking-access.js";
 import { createStakingRewards, previewStakingReward, claimStakingRewards } from "../src/engine/staking-rewards.js";
 
 const year = 365 * 24 * 60 * 60 * 1000;
@@ -50,4 +50,25 @@ test("invalid reward settings are rejected", () => {
   assert.throws(() => createStakingRewards({ aprBps: -1 }), /APR/);
   assert.throws(() => createStakingRewards({ lockPeriodMs: -1 }), /Lock period/);
   assert.throws(() => createStakingRewards({ reserveByToken: { T: -1 } }), /reserve/);
+});
+
+test("tier APR is used instead of the fallback APR", () => {
+  let staking = createStakingAccess({ mode: "team-only", teamWallets: ["team"], balances: { user: { T: 100 }, team: { T: 10 } } });
+  staking = setStakingPeriod(staking, { action: "open", wallet: "team", now: 0 }).state;
+  staking = submitStake(staking, { wallet: "user", tokenId: "T", amount: 50, tierId: "gold", now: 0 }).state;
+  const rewards = createStakingRewards({ aprBps: 500, reserveByToken: { T: 100 } });
+  assert.equal(previewStakingReward(staking, rewards, { wallet: "user", tokenId: "T", now: year }).accrued, 5);
+});
+
+test("partial early exit after a claim preserves claimed reward accounting", () => {
+  let staking = createStakingAccess({ mode: "team-only", teamWallets: ["team"], balances: { user: { T: 100 }, team: { T: 10 } } });
+  staking = setStakingPeriod(staking, { action: "open", wallet: "team", now: 0 }).state;
+  staking = submitStake(staking, { wallet: "user", tokenId: "T", amount: 50, tierId: "gold", now: 0 }).state;
+  const rewards = createStakingRewards({ aprBps: 500, reserveByToken: { T: 100 } });
+  const paid = claimStakingRewards(staking, rewards, { wallet: "user", tokenId: "T", now: year / 2 });
+  assert.equal(paid.allowed, true);
+  const exited = earlyExitStake(paid.stakingState, { wallet: "user", tokenId: "T", amount: 20, now: year * 0.75 });
+  assert.equal(exited.allowed, true);
+  const preview = previewStakingReward(exited.state, paid.rewardsState, { wallet: "user", tokenId: "T", now: year });
+  assert.ok(Math.abs(preview.accrued - 2) < 1e-10);
 });
