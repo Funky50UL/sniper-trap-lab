@@ -64,6 +64,7 @@ export function runSimulation({
     bot.realizedFees += trade.fee;
     bot.visibleFees += trade.fee;
     bot.hiddenFeesQuote += trade.hiddenFee * trade.price;
+    bot.realizedFees += trade.hiddenFee * trade.price;
     buyEvents.push({
       walletId: tx.walletId, tokenId: tx.tokenId, side: "buy",
       delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
@@ -99,6 +100,7 @@ export function runSimulation({
     bot.realizedFees += trade.fee * market.amm.spotPrice;
     bot.visibleFees += trade.fee * market.amm.spotPrice;
     bot.hiddenFeesQuote += trade.hiddenFee;
+    bot.realizedFees += trade.hiddenFee;
     sellEvents.push({
       walletId: tx.walletId, tokenId: tx.tokenId, side: "sell",
       delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
