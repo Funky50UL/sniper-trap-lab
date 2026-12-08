@@ -49,11 +49,11 @@ export function createTreasury({ visibleFees = 0, hiddenFees = 0, ledger = [], a
   return {
     visibleFees: ledgerVisibleFees,
     hiddenFees: ledgerHiddenFees,
-    balance: income,
+    balance,
     allocation: percentages,
     buckets,
     allocatedTotal: Object.values(buckets).reduce((sum, value) => sum + value, 0),
-    unallocated: income - Object.values(buckets).reduce((sum, value) => sum + value, 0),
+    unallocated: balance - Object.values(buckets).reduce((sum, value) => sum + value, 0),
     ledger: entries
   };
 }
