@@ -1,9 +1,10 @@
 import { runSimulation } from "./engine/simulator.js";
+import { runTrapTournament } from "./traps/trap-engine.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
 app.innerHTML = `
-  <header><div class="eyebrow">OFFLINE MARKET LAB · V0.2.0</div><h1>SNIPER <span>TRAP</span> LAB</h1><p>Virtual launch-market competition, portfolio accounting and PnL analysis.</p></header>
+  <header><div class="eyebrow">OFFLINE MARKET LAB · V0.3.0</div><h1>SNIPER <span>TRAP</span> LAB</h1><p>Virtual sniper competition, defensive policy design and measurable false-positive analysis.</p></header>
   <main>
     <section class="panel controls">
       <h2>Experiment setup</h2>
@@ -12,10 +13,16 @@ app.innerHTML = `
       <label>Initial quote liquidity<input id="liquidity" type="number" min="10" max="100000" value="1000"></label>
       <label>AMM fee (basis points)<input id="fee" type="number" min="0" max="999" value="30"></label>
       <label>Random seed<input id="seed" type="number" value="42"></label>
-      <button id="run">Run simulation</button>
+      <button id="run">Run market simulation</button>
+      <h2 class="policy-title">Trap policy lab</h2>
+      <label>Launch guard (ms)<output id="guardOut">250</output><input id="guard" type="range" min="0" max="3000" step="50" value="250"></label>
+      <label>Maximum buys per owner<input id="ownerLimit" type="number" min="1" max="20" value="2"></label>
+      <label>Cooldown (ms)<output id="cooldownOut">350</output><input id="cooldown" type="range" min="0" max="3000" step="50" value="350"></label>
+      <label>Maximum buy size (quote)<input id="maxSize" type="number" min="0.1" max="100" step="0.1" value="5"></label>
+      <button id="tournament" class="secondary">Run trap tournament</button>
     </section>
     <section class="panel results">
-      <div class="section-head"><h2>Experiment results</h2><span class="pill">SIMULATED</span></div>
+      <div class="section-head"><h2>Market simulation</h2><span class="pill">SIMULATED</span></div>
       <div class="metrics">
         <div><small>Executed trades</small><strong id="executed">—</strong></div>
         <div><small>Net PnL</small><strong id="pnl">—</strong></div>
@@ -26,24 +33,36 @@ app.innerHTML = `
       <h3>Market states</h3><div id="markets" class="market-list"></div>
       <h3>Detection signals</h3><ul id="signals"><li>Run an experiment to begin.</li></ul>
       <h3>Top and bottom bot PnL</h3><div class="table-wrap"><table><thead><tr><th>Bot</th><th>Strategy</th><th>Equity</th><th>PnL</th><th>PnL %</th></tr></thead><tbody id="portfolios"></tbody></table></div>
+      <div class="divider"></div>
+      <div class="section-head"><h2>Trap tournament</h2><span class="pill">DEFENSIVE MODEL</span></div>
+      <p class="hint">Four synthetic attack patterns compete against the selected policy. All wallets and actions are fictional.</p>
+      <div class="metrics">
+        <div><small>Attempts</small><strong id="attempts">—</strong></div>
+        <div><small>Blocked</small><strong id="blocked">—</strong></div>
+        <div><small>Avg. sniper blocked</small><strong id="sniperBlock">—</strong></div>
+        <div><small>Organic false positives</small><strong id="falsePositive">—</strong></div>
+      </div>
+      <h3>Scenario comparison</h3><div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Attempts</th><th>Blocked</th><th>Sniper blocked</th><th>Organic false positives</th></tr></thead><tbody id="scenarios"><tr><td colspan="5">Run the trap tournament.</td></tr></tbody></table></div>
+      <h3>Block reasons</h3><ul id="reasons"><li>No tournament results yet.</li></ul>
       <h3>Recent virtual executions</h3><div class="table-wrap"><table><thead><tr><th>Side</th><th>Wallet</th><th>Token</th><th>Delay</th><th>Input</th><th>Output</th></tr></thead><tbody id="events"></tbody></table></div>
     </section>
   </main>
-  <footer>All accounts, balances and transactions are fictional. No wallet or network access.</footer>
+  <footer>Simulation only. No wallet connections, network calls, signing or live transactions.</footer>
 `;
 
 const $ = id => document.getElementById(id);
 const fmt = value => Number(value).toLocaleString(undefined, { maximumFractionDigits: 4 });
+const pct = value => `${value.toFixed(1)}%`;
 $("tokens").addEventListener("input", () => $("tokenOut").textContent = $("tokens").value);
 $("bots").addEventListener("input", () => $("botOut").textContent = $("bots").value);
+$("guard").addEventListener("input", () => $("guardOut").textContent = $("guard").value);
+$("cooldown").addEventListener("input", () => $("cooldownOut").textContent = $("cooldown").value);
 
 $("run").addEventListener("click", () => {
   try {
     const result = runSimulation({
-      tokenCount: Number($("tokens").value),
-      botCount: Number($("bots").value),
-      initialLiquidity: Number($("liquidity").value),
-      feeBps: Number($("fee").value),
+      tokenCount: Number($("tokens").value), botCount: Number($("bots").value),
+      initialLiquidity: Number($("liquidity").value), feeBps: Number($("fee").value),
       seed: Number($("seed").value)
     });
     $("executed").textContent = result.executed.toLocaleString();
@@ -59,8 +78,31 @@ $("run").addEventListener("click", () => {
     const selected = [...ranked.slice(0, 8), ...ranked.slice(-5).reverse()];
     $("portfolios").innerHTML = selected.map(b => `<tr><td>${b.id}</td><td>${b.type}</td><td>${fmt(b.equity)}</td><td class="${b.pnl >= 0 ? "positive" : "negative"}">${fmt(b.pnl)}</td><td>${b.pnlPct.toFixed(2)}%</td></tr>`).join("");
     $("events").innerHTML = result.events.slice(-30).reverse().map(e => `<tr><td>${e.side.toUpperCase()}</td><td>${e.walletId}</td><td>${e.tokenId}</td><td>${e.delayMs} ms</td><td>${fmt(e.amountIn)}</td><td>${fmt(e.amountOut)}</td></tr>`).join("");
-  } catch (error) {
-    alert(error.message);
-  }
+  } catch (error) { alert(error.message); }
+});
+
+$("tournament").addEventListener("click", () => {
+  try {
+    const result = runTrapTournament({
+      seed: Number($("seed").value), botCount: Number($("bots").value),
+      policy: {
+        launchGuardMs: Number($("guard").value),
+        maxBuysPerOwner: Number($("ownerLimit").value),
+        cooldownMs: Number($("cooldown").value),
+        maxBuySize: Number($("maxSize").value)
+      }
+    });
+    $("attempts").textContent = result.totals.attempted.toLocaleString();
+    $("blocked").textContent = result.totals.blocked.toLocaleString();
+    $("sniperBlock").textContent = pct(result.totals.averageSniperBlockRatePct);
+    $("falsePositive").textContent = pct(result.totals.averageOrganicFalsePositivePct);
+    $("scenarios").innerHTML = result.scenarios.map(s => `<tr><td>${s.label}</td><td>${s.attempted}</td><td>${s.blocked}</td><td>${pct(s.sniperBlockRatePct)}</td><td>${pct(s.organicFalsePositivePct)}</td></tr>`).join("");
+    const totals = result.scenarios.reduce((a,s) => ({
+      launchGuard:a.launchGuard+s.launchGuard, ownerLimit:a.ownerLimit+s.ownerLimit,
+      cooldown:a.cooldown+s.cooldown, sizeLimit:a.sizeLimit+s.sizeLimit
+    }), {launchGuard:0,ownerLimit:0,cooldown:0,sizeLimit:0});
+    $("reasons").innerHTML = Object.entries(totals).map(([k,v]) => `<li>${({launchGuard:"Launch guard",ownerLimit:"Owner action limit",cooldown:"Cooldown",sizeLimit:"Maximum buy size"})[k]}: ${v.toLocaleString()}</li>`).join("");
+  } catch (error) { alert(error.message); }
 });
 $("run").click();
+$("tournament").click();
