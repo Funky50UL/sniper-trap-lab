@@ -3,7 +3,7 @@ import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryPropos
 import { runTrapTournament } from "./traps/trap-engine.js";
 import { createLiquidityAccess, authorizeLiquidityAction } from "./engine/liquidity-access.js";
 import { createTokenBurnPolicy, submitTokenBurn } from "./engine/token-burn.js";
-import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake } from "./engine/staking-access.js";
+import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake, earlyExitStake, getStakingVipStatus } from "./engine/staking-access.js";
 import { createStakingRewards, previewStakingReward, claimStakingRewards } from "./engine/staking-rewards.js";
 import "./style.css";
 
@@ -100,17 +100,19 @@ app.innerHTML = `
         <label>Staking access mode<select id="stakingAccessMode"><option value="off" selected>Off — staking disabled</option><option value="team-only">Team controlled periods — all users may stake</option></select></label>
         <div class="governance-actions"><button id="openStakingPeriod" class="secondary">Open period</button><button id="closeStakingPeriod" class="danger">Close period</button></div>
         <p id="stakingPeriodStatus" class="hint" aria-live="polite">Run a market simulation to initialize staking.</p>
-        <label>Annual reward rate (APR %)<input id="stakingApr" type="number" min="0" max="1000" step="0.1" value="10"></label>
-        <label>Lock period (hours)<input id="stakingLockHours" type="number" min="0" max="87600" step="1" value="168"></label>
+        <h4>Staking tiers</h4>
+        <p class="hint">APR and lock periods are fixed by tier. Early exit returns principal minus the tier penalty. VIP status reflects the highest active tier.</p>
+        <div class="table-wrap"><table><thead><tr><th>Tier</th><th>APR</th><th>Lock</th><th>Early exit fee</th><th>VIP</th></tr></thead><tbody><tr><td>Flex</td><td>3%</td><td>None</td><td>0%</td><td>Member</td></tr><tr><td>Silver</td><td>6%</td><td>30 days</td><td>5%</td><td>Silver</td></tr><tr><td>Gold</td><td>10%</td><td>90 days</td><td>10%</td><td>Gold</td></tr><tr><td>Diamond</td><td>15%</td><td>180 days</td><td>15%</td><td>Platinum</td></tr></tbody></table></div>
         <p class="hint">Reward reserve starts at zero. Fund it from the Treasury Reserve bucket using the governed transfer panel above.</p>
         <label>Team manager wallet<input id="stakingManagerWallet" type="text" placeholder="Must be in the shared team allowlist"></label>
         <label>Participant wallet<input id="stakingWallet" type="text" placeholder="Simulated wallet, e.g. bot-1"></label>
         <label>Token<select id="stakingToken"><option value="TOKEN-1">TOKEN-1</option></select></label>
         <label>Amount<input id="stakingAmount" type="number" min="0.00000001" step="any" placeholder="Token amount"></label>
-        <div class="governance-actions"><button id="submitStake" class="secondary">Stake tokens</button><button id="withdrawStake" class="secondary">Withdraw tokens</button><button id="claimStakingRewards" class="secondary">Claim rewards</button></div>
-        <div class="metrics"><div><small>Total staked</small><strong id="stakingTotal">—</strong></div><div><small>Participant stake</small><strong id="stakingWalletTotal">—</strong></div><div><small>Unclaimed rewards</small><strong id="stakingRewardPreview">—</strong></div><div><small>Reward reserve</small><strong id="stakingReserve">—</strong></div><div><small>Rewards paid</small><strong id="stakingPaid">—</strong></div></div>
+        <label>Staking tier<select id="stakingTier"><option value="flex">Flex — 3% APR</option><option value="silver">Silver — 6% APR</option><option value="gold">Gold — 10% APR</option><option value="diamond">Diamond — 15% APR</option></select></label>
+        <div class="governance-actions"><button id="submitStake" class="secondary">Stake tokens</button><button id="withdrawStake" class="secondary">Withdraw unlocked</button><button id="earlyExitStake" class="danger">Exit early (penalty)</button><button id="claimStakingRewards" class="secondary">Claim rewards</button></div>
+        <div class="metrics"><div><small>Total staked</small><strong id="stakingTotal">—</strong></div><div><small>Participant stake</small><strong id="stakingWalletTotal">—</strong></div><div><small>Unclaimed rewards</small><strong id="stakingRewardPreview">—</strong></div><div><small>Reward reserve</small><strong id="stakingReserve">—</strong></div><div><small>Rewards paid</small><strong id="stakingPaid">—</strong></div><div><small>VIP status</small><strong id="stakingVip">Member</strong></div><div><small>Early-exit penalties</small><strong id="stakingPenalties">0</strong></div></div>
         <h4>Staking audit</h4>
-        <div class="table-wrap"><table><thead><tr><th>Action</th><th>Wallet</th><th>Token</th><th>Amount</th><th>Result</th><th>Reason</th></tr></thead><tbody id="stakingAudit"><tr><td colspan="6">No staking actions yet.</td></tr></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Action</th><th>Wallet</th><th>Token</th><th>Amount</th><th>Penalty</th><th>Returned</th><th>Result</th><th>Reason</th></tr></thead><tbody id="stakingAudit"><tr><td colspan="8">No staking actions yet.</td></tr></tbody></table></div>
       </div>
       <h3>Proposal & audit ledger</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Transfer</th><th>Amount</th><th>Proposer</th><th>Approvals</th><th>Status</th><th>Unlock</th></tr></thead><tbody id="proposalLedger"><tr><td colspan="7">No proposals.</td></tr></tbody></table></div>
       <h3>Governance audit log</h3><div class="table-wrap"><table><thead><tr><th>Proposal</th><th>Action</th><th>Actor</th><th>Time</th><th>Status</th></tr></thead><tbody id="governanceAudit"><tr><td colspan="5">No governance actions.</td></tr></tbody></table></div>
@@ -222,7 +224,7 @@ $("run").addEventListener("click", () => {
       mode: $("stakingAccessMode").value,
       teamWallets: $("teamWallets").value.split(/\r?\n/).map(wallet => wallet.trim()).filter(Boolean),
       balances: stakingBalances,
-      lockPeriodMs: Number($("stakingLockHours").value) * 60 * 60 * 1000
+      lockPeriodMs: 0
     });
     const stakingTokenIds = [...new Set(Object.values(stakingBalances).flatMap(tokens => Object.keys(tokens)))].sort();
     $("stakingToken").innerHTML = stakingTokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No held tokens</option>';
@@ -319,12 +321,14 @@ function renderStaking() {
   $("stakingRewardPreview").textContent = fmt(rewardPreview.accrued);
   $("stakingReserve").textContent = fmt(governanceState?.stakingRewardReserves[tokenId] ?? 0);
   $("stakingPaid").textContent = fmt(stakingRewardsState?.paidByToken[tokenId] ?? 0);
+  $("stakingVip").textContent = getStakingVipStatus(stakingState, wallet).level;
+  $("stakingPenalties").textContent = fmt(stakingState.penaltiesByToken?.[tokenId] ?? 0);
   $("stakingPeriodStatus").textContent = "Mode: " + stakingState.config.mode + " · period: " + stakingState.period.status + " · team controls period; all wallets may stake while open.";
   $("openStakingPeriod").disabled = !stakingState || stakingState.config.mode === "off" || stakingState.period.status === "open";
   $("closeStakingPeriod").disabled = !stakingState || stakingState.period.status === "closed";
   $("stakingAudit").innerHTML = stakingState.auditLog.slice().reverse().map(entry =>
-    '<tr><td>' + entry.action + '</td><td>' + entry.wallet + '</td><td>' + (entry.tokenId || "—") + '</td><td>' + (entry.amount === undefined ? "—" : fmt(entry.amount)) + '</td><td class="' + (entry.allowed ? "positive" : "negative") + '">' + (entry.allowed ? "Allowed" : "Blocked") + '</td><td>' + entry.reason + '</td></tr>'
-  ).join("") || '<tr><td colspan="6">No staking actions yet.</td></tr>';
+    '<tr><td>' + entry.action + '</td><td>' + entry.wallet + '</td><td>' + (entry.tokenId || "—") + '</td><td>' + (entry.amount === undefined ? "—" : fmt(entry.amount)) + '</td><td>' + (entry.penalty === undefined ? "—" : fmt(entry.penalty)) + '</td><td>' + (entry.returned === undefined ? "—" : fmt(entry.returned)) + '</td><td class="' + (entry.allowed ? "positive" : "negative") + '">' + (entry.allowed ? "Allowed" : "Blocked") + '</td><td>' + entry.reason + '</td></tr>'
+  ).join("") || '<tr><td colspan="8">No staking actions yet.</td></tr>';
 }
 function updateStaking(action) {
   try {
@@ -342,7 +346,7 @@ $("stakingToken").addEventListener("change", renderStaking);
 $("submitStake").addEventListener("click", () => {
   try {
     if (!stakingState) throw new Error("Run a market simulation first.");
-    const result = submitStake(stakingState, { wallet: $("stakingWallet").value, tokenId: $("stakingToken").value, amount: Number($("stakingAmount").value), now: simulationClock });
+    const result = submitStake(stakingState, { wallet: $("stakingWallet").value, tokenId: $("stakingToken").value, amount: Number($("stakingAmount").value), tierId: $("stakingTier").value, now: simulationClock });
     stakingState = result.state;
     $("stakingPeriodStatus").textContent = (result.allowed ? "STAKE ACCEPTED — " : "STAKE BLOCKED — ") + result.reason;
     renderStaking();
@@ -369,6 +373,15 @@ $("withdrawStake").addEventListener("click", () => {
     const result = withdrawStake(stakingState, { wallet: $("stakingWallet").value, tokenId: $("stakingToken").value, amount: Number($("stakingAmount").value), now: simulationClock });
     stakingState = result.state;
     $("stakingPeriodStatus").textContent = (result.allowed ? "WITHDRAWAL ACCEPTED — " : "WITHDRAWAL BLOCKED — ") + result.reason;
+    renderStaking();
+  } catch (error) { $("stakingPeriodStatus").textContent = error.message; }
+});
+$("earlyExitStake").addEventListener("click", () => {
+  try {
+    if (!stakingState) throw new Error("Run a market simulation first.");
+    const result = earlyExitStake(stakingState, { wallet: $("stakingWallet").value, tokenId: $("stakingToken").value, amount: Number($("stakingAmount").value), now: simulationClock });
+    stakingState = result.state;
+    $("stakingPeriodStatus").textContent = (result.allowed ? "EARLY EXIT — " : "EARLY EXIT BLOCKED — ") + result.reason + (result.allowed ? " · penalty: " + fmt(result.entry.penalty) + " · returned: " + fmt(result.entry.returned) : "");
     renderStaking();
   } catch (error) { $("stakingPeriodStatus").textContent = error.message; }
 });
