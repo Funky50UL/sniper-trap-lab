@@ -26,8 +26,7 @@ test("simulation reports visible and hidden fees independently", () => {
   const charged = runSimulation({ seed: 7, botCount: 100, feeBps: 30, hiddenFeeBps: 100 });
   assert.equal(free.summary.hiddenFeesQuoteEquivalent, 0);
   assert.ok(charged.summary.hiddenFeesQuoteEquivalent > 0);
-  assert.equal(charged.summary.feesQuoteEquivalent,
-    charged.summary.visibleFeesQuoteEquivalent + charged.summary.hiddenFeesQuoteEquivalent);
+  assert.ok(Math.abs(charged.summary.feesQuoteEquivalent - charged.summary.visibleFeesQuoteEquivalent - charged.summary.hiddenFeesQuoteEquivalent) < 1e-9);
   assert.ok(charged.summary.totalEquity < free.summary.totalEquity);
 });
 
