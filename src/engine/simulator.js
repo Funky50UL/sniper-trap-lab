@@ -11,24 +11,25 @@ function seededRandom(seed) {
   };
 }
 
-function validateOptions({ seed, tokenCount, botCount, initialLiquidity, feeBps }) {
+function validateOptions({ seed, tokenCount, botCount, initialLiquidity, feeBps, hiddenFeeBps }) {
   if (!Number.isInteger(seed)) throw new RangeError("seed must be an integer");
   if (!Number.isInteger(tokenCount) || tokenCount < 1 || tokenCount > 5) throw new RangeError("tokenCount must be 1..5");
   if (!Number.isInteger(botCount) || botCount < 1 || botCount > 10_000) throw new RangeError("botCount must be 1..10000");
   if (!(initialLiquidity > 0) || !Number.isFinite(initialLiquidity)) throw new RangeError("initialLiquidity must be positive and finite");
   if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps >= 10_000) throw new RangeError("feeBps must be 0..9999");
+  if (!Number.isInteger(hiddenFeeBps) || hiddenFeeBps < 0 || hiddenFeeBps >= 10_000) throw new RangeError("hiddenFeeBps must be 0..9999");
 }
 
 export function runSimulation({
   seed = 42, tokenCount = 5, botCount = 100, initialLiquidity = 1000,
-  feeBps = 30
+  feeBps = 30, hiddenFeeBps = 0
 } = {}) {
-  validateOptions({ seed, tokenCount, botCount, initialLiquidity, feeBps });
+  validateOptions({ seed, tokenCount, botCount, initialLiquidity, feeBps, hiddenFeeBps });
   const random = seededRandom(seed);
   const markets = Array.from({ length: tokenCount }, (_, i) => ({
     tokenId: `TOKEN-${i + 1}`,
     initialPrice: 1 / 1000,
-    amm: new ConstantProductAMM({ baseReserve: initialLiquidity * 1000, quoteReserve: initialLiquidity, feeBps })
+    amm: new ConstantProductAMM({ baseReserve: initialLiquidity * 1000, quoteReserve: initialLiquidity, feeBps, hiddenFeeBps })
   }));
   const bots = Array.from({ length: botCount }, (_, i) => {
     const bot = createBot({
@@ -38,7 +39,7 @@ export function runSimulation({
       latencyMs: Math.floor(random() * 1200),
       priority: Math.floor(random() * 10)
     });
-    return { ...bot, initialCash: bot.budget, cash: bot.budget, holdings: new Map(), buyCount: 0, sellCount: 0, realizedFees: 0 };
+    return { ...bot, initialCash: bot.budget, cash: bot.budget, holdings: new Map(), buyCount: 0, sellCount: 0, realizedFees: 0, visibleFees: 0, hiddenFeesQuote: 0 };
   });
 
   const buyPool = new VirtualMempool();
@@ -61,10 +62,12 @@ export function runSimulation({
     bot.holdings.set(tx.tokenId, (bot.holdings.get(tx.tokenId) ?? 0) + trade.amountOut);
     bot.buyCount += 1;
     bot.realizedFees += trade.fee;
+    bot.visibleFees += trade.fee;
+    bot.hiddenFeesQuote += trade.hiddenFee * trade.price;
     buyEvents.push({
       walletId: tx.walletId, tokenId: tx.tokenId, side: "buy",
       delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
-      executionPrice: trade.price, fee: trade.fee
+      executionPrice: trade.price, fee: trade.fee, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee * trade.price
     });
   }
 
@@ -94,6 +97,8 @@ export function runSimulation({
     bot.holdings.set(tx.tokenId, Math.max(0, (bot.holdings.get(tx.tokenId) ?? 0) - tx.amount));
     bot.sellCount += 1;
     bot.realizedFees += trade.fee * market.amm.spotPrice;
+    bot.visibleFees += trade.fee * market.amm.spotPrice;
+    bot.hiddenFeesQuote += trade.hiddenFee;
     sellEvents.push({
       walletId: tx.walletId, tokenId: tx.tokenId, side: "sell",
       delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
@@ -114,7 +119,7 @@ export function runSimulation({
       id: bot.id, type: bot.type, initialCash: bot.initialCash,
       cash: bot.cash, markedHoldings, equity, pnl,
       pnlPct: bot.initialCash ? pnl / bot.initialCash * 100 : 0,
-      buys: bot.buyCount, sells: bot.sellCount, feesPaid: bot.realizedFees
+      buys: bot.buyCount, sells: bot.sellCount, feesPaid: bot.realizedFees, visibleFeesPaid: bot.visibleFees, hiddenFeesPaidQuote: bot.hiddenFeesQuote
     };
   });
 
@@ -131,7 +136,7 @@ export function runSimulation({
     flatBots: botResults.filter(b => Math.abs(b.pnl) <= 1e-9).length,
     buyCount: buyEvents.length, sellCount: sellEvents.length,
     totalVolume: [...buyEvents, ...sellEvents].reduce((sum, e) => sum + (e.side === "buy" ? e.amountIn : e.amountOut), 0),
-    feesQuoteEquivalent: botResults.reduce((sum, b) => sum + b.feesPaid, 0)
+    feesQuoteEquivalent: botResults.reduce((sum, b) => sum + b.feesPaid, 0), visibleFeesQuoteEquivalent: botResults.reduce((sum, b) => sum + b.visibleFeesPaid, 0), hiddenFeesQuoteEquivalent: botResults.reduce((sum, b) => sum + b.hiddenFeesPaidQuote, 0)
   };
 
   return {
