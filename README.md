@@ -11,6 +11,8 @@ A deterministic, offline laboratory for studying automated trading behavior and 
 - Configurable 100% treasury split across liquidity, developer fund, burn and reserve, with per-bucket balances.
 - Manual virtual transfers between treasury buckets, with overdraft protection, total-balance conservation and an operation ledger.
 - Selectable treasury governance modes: disabled, 2-of-3, 3-of-5 or 4-of-5 guardians.
+- Optional team-only liquidity access: an editable wallet allowlist restricts pool creation and liquidity additions while keeping buys and sells open to everyone.
+- Liquidity access checks record allowed and blocked attempts in a separate audit ledger.
 - Configurable large-transfer threshold and timelock delay; small transfers execute immediately, while large transfers in enabled modes require the selected independent approval quorum.
 - Pending proposals reserve source funds, can be cancelled by an authorized guardian, and are recorded in an append-only audit log.
 - Virtual mempool with deterministic priority ordering.
@@ -36,6 +38,9 @@ npm run build
 The tournament creates synthetic wallet events and evaluates them in arrival order. A policy can reject an event because it arrived inside the launch guard, exceeded the maximum buy size, exceeded the per-owner action cap, or violated the cooldown. The multi-wallet scenario intentionally groups several wallet IDs under a shared simulated owner so owner-level limits can be compared with wallet-only controls.
 
 The tournament reports blocked attempts and the percentage of sniper-like versus organic-like synthetic actions blocked. These are controlled simulation metrics, not real-world accuracy estimates. Tight policies may block legitimate activity; inspect the organic false-positive rate alongside the block rate.
+
+## Liquidity access policy
+The optional liquidity access policy has two modes: unrestricted (`off`) and team-only (`team-only`). In team-only mode, only exact wallet addresses in the configured project-team allowlist may create a pool or add liquidity. Other wallets may still buy and sell. Both successful and rejected checks are recorded in the local audit log. The allowlist and policy are simulation settings only; no wallet is connected and no on-chain permission is enforced.
 
 ## Market model
 The AMM uses `x * y = k` with the visible AMM fee deducted from trade input before reserve pricing. The optional hidden fee is modeled separately as an additional deduction from the trader's output (base tokens on buys, quote currency on sells); it is reported independently and included in total quote-equivalent costs. The hidden fee is a simulation parameter, not an endorsement of undisclosed charges. Every collected fee is credited to an isolated virtual project treasury; its balance, visible/hidden income split and cumulative transaction ledger are included in simulation results. Treasury allocation percentages must sum to exactly 100%; the default split is 40% liquidity, 20% developers, 20% burn and 20% reserve. Each ledger row records its four-way allocation. These buckets are accounting simulations only: no liquidity is actually added and tokens are not actually burned. Manual treasury-manager transfers only reclassify virtual balances between buckets; no funds leave the simulation. Each virtual bot starts with a quote-currency budget, acquires base tokens, then makes a strategy-specific partial exit. Final equity is cash plus remaining holdings marked at final spot price.
