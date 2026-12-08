@@ -10,6 +10,8 @@ A deterministic, offline laboratory for studying automated trading behavior and 
 - Virtual project treasury with cumulative visible/hidden fee income and a transaction-level collection ledger.
 - Configurable 100% treasury split across liquidity, developer fund, burn and reserve, with per-bucket balances.
 - Manual virtual transfers between treasury buckets, with overdraft protection, total-balance conservation and an operation ledger.
+- Treasury governance: small transfers execute immediately; large transfers require two independent guardian approvals and a 72-hour timelock.
+- Pending proposals reserve source funds, can be cancelled by an authorized guardian, and are recorded in an append-only audit log.
 - Virtual mempool with deterministic priority ordering.
 - Five virtual bot strategies with separate budgets, holdings, exits and PnL.
 - Four defensive policy tournament scenarios: launch rush, staggered arrivals, multi-wallet cluster and adaptive timing.
