@@ -229,7 +229,7 @@ $("run").addEventListener("click", () => {
     const stakingTokenIds = [...new Set(Object.values(stakingBalances).flatMap(tokens => Object.keys(tokens)))].sort();
     $("stakingToken").innerHTML = stakingTokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No held tokens</option>';
     stakingRewardsState = createStakingRewards({
-      aprBps: Number($("stakingApr").value) * 100,
+      aprBps: 500,
       lockPeriodMs: 0,
       reserveByToken: Object.fromEntries(stakingTokenIds.map(tokenId => [tokenId, 0]))
     });
