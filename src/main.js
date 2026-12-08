@@ -1,5 +1,5 @@
 import { runSimulation } from "./engine/simulator.js";
-import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal } from "./engine/treasury-governance.js";
+import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal, recordStakingRewardPayout } from "./engine/treasury-governance.js";
 import { runTrapTournament } from "./traps/trap-engine.js";
 import { createLiquidityAccess, authorizeLiquidityAction } from "./engine/liquidity-access.js";
 import { createTokenBurnPolicy, submitTokenBurn } from "./engine/token-burn.js";
@@ -46,12 +46,13 @@ app.innerHTML = `
       <div class="divider"></div>
       <div class="section-head"><h2>Project fee treasury</h2><span class="pill">SIMULATED VAULT</span></div>
       <div class="metrics treasury-metrics"><div><small>Treasury balance</small><strong id="treasuryBalance">—</strong></div><div><small>Visible fee income</small><strong id="treasuryVisible">—</strong></div><div><small>Hidden fee income</small><strong id="treasuryHidden">—</strong></div><div><small>Unallocated</small><strong id="treasuryUnallocated">—</strong></div></div>
-      <h3>Allocation balances</h3><div class="metrics allocation-metrics"><div><small>Liquidity</small><strong id="bucketLiquidity">—</strong></div><div><small>Developers</small><strong id="bucketDevelopers">—</strong></div><div><small>Burned</small><strong id="bucketBurn">—</strong></div><div><small>Reserve</small><strong id="bucketReserve">—</strong></div></div>
+      <h3>Allocation balances</h3><div class="metrics allocation-metrics"><div><small>Liquidity</small><strong id="bucketLiquidity">—</strong></div><div><small>Developers</small><strong id="bucketDevelopers">—</strong></div><div><small>Burned</small><strong id="bucketBurn">—</strong></div><div><small>Reserve</small><strong id="bucketReserve">—</strong></div><div><small>Staking rewards</small><strong id="bucketStakingRewards">—</strong></div></div>
       <h3>Manual treasury manager</h3>
       <p class="hint">Move virtual funds between buckets. Transfers preserve total treasury value and cannot overdraw a source.</p>
       <div class="treasury-transfer">
         <label>From<select id="transferFrom"><option value="liquidity">Liquidity</option><option value="developers">Developers</option><option value="burn">Burn</option><option value="reserve">Reserve</option></select></label>
-        <label>To<select id="transferTo"><option value="reserve">Reserve</option><option value="liquidity">Liquidity</option><option value="developers">Developers</option><option value="burn">Burn</option></select></label>
+        <label>To<select id="transferTo"><option value="reserve">Reserve</option><option value="liquidity">Liquidity</option><option value="developers">Developers</option><option value="burn">Burn</option><option value="stakingRewards">Staking rewards</option></select></label>
+        <label>Reward token (when funding staking rewards)<select id="stakingFundingToken"><option value="">Run simulation first</option></select></label>
         <label>Amount<input id="transferAmount" type="number" min="0.0001" step="any" placeholder="0.00"></label>
         <label>Requesting role<select id="transferProposer"><option value="treasurer">Treasurer</option><option value="guardian-1">Guardian 1</option><option value="guardian-2">Guardian 2</option><option value="guardian-3">Guardian 3</option></select></label>
         <button id="transferFunds" class="secondary">Request transfer</button>
@@ -101,7 +102,7 @@ app.innerHTML = `
         <p id="stakingPeriodStatus" class="hint" aria-live="polite">Run a market simulation to initialize staking.</p>
         <label>Annual reward rate (APR %)<input id="stakingApr" type="number" min="0" max="1000" step="0.1" value="10"></label>
         <label>Lock period (hours)<input id="stakingLockHours" type="number" min="0" max="87600" step="1" value="168"></label>
-        <label>Reward reserve per token<input id="stakingRewardReserve" type="number" min="0" step="any" value="1000"></label>
+        <p class="hint">Reward reserve starts at zero. Fund it from the Treasury Reserve bucket using the governed transfer panel above.</p>
         <label>Team manager wallet<input id="stakingManagerWallet" type="text" placeholder="Must be in the shared team allowlist"></label>
         <label>Participant wallet<input id="stakingWallet" type="text" placeholder="Simulated wallet, e.g. bot-1"></label>
         <label>Token<select id="stakingToken"><option value="TOKEN-1">TOKEN-1</option></select></label>
@@ -145,7 +146,7 @@ let tokenBurnState = null;
 let stakingState = null;
 let stakingRewardsState = null;
 let simulationClock = Date.now();
-const bucketLabels = { liquidity: "Liquidity", developers: "Developers", burn: "Burn", reserve: "Reserve" };
+const bucketLabels = { liquidity: "Liquidity", developers: "Developers", burn: "Burn", reserve: "Reserve", stakingRewards: "Staking rewards" };
 function renderTreasuryManager() {
   if (!treasuryManager) return;
   for (const key of Object.keys(bucketLabels)) $(`bucket${key[0].toUpperCase()}${key.slice(1)}`).textContent = fmt(treasuryManager.balances[key]);
@@ -225,12 +226,12 @@ $("run").addEventListener("click", () => {
     });
     const stakingTokenIds = [...new Set(Object.values(stakingBalances).flatMap(tokens => Object.keys(tokens)))].sort();
     $("stakingToken").innerHTML = stakingTokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No held tokens</option>';
-    const rewardReserve = Number($("stakingRewardReserve").value);
     stakingRewardsState = createStakingRewards({
       aprBps: Number($("stakingApr").value) * 100,
       lockPeriodMs: Number($("stakingLockHours").value) * 60 * 60 * 1000,
-      reserveByToken: Object.fromEntries(stakingTokenIds.map(tokenId => [tokenId, rewardReserve]))
+      reserveByToken: Object.fromEntries(stakingTokenIds.map(tokenId => [tokenId, 0]))
     });
+    $("stakingFundingToken").innerHTML = stakingTokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No tokens</option>';
     $("stakingPeriodStatus").textContent = "Staking initialized: " + stakingState.config.mode + " · period closed · " + stakingState.config.teamWallets.length + " team wallet(s).";
     renderStaking();
     treasuryManager = governanceState.treasury;
@@ -273,14 +274,19 @@ $("transferFunds").addEventListener("click", () => {
     governanceState = submitGovernedTransfer(governanceState, {
       from: $("transferFrom").value,
       to: $("transferTo").value,
+      tokenId: $("transferTo").value === "stakingRewards" ? $("stakingFundingToken").value : undefined,
       amount: Number($("transferAmount").value),
       proposer: $("transferProposer").value,
       now: simulationClock
     });
     treasuryManager = governanceState.treasury;
+    if ($("transferTo").value === "stakingRewards" && $("stakingFundingToken").value) {
+      stakingRewardsState.reserveByToken[$("stakingFundingToken").value] = governanceState.stakingRewardReserves[$("stakingFundingToken").value] ?? 0;
+      renderStaking();
+    }
     renderTreasuryManager();
     const latest = governanceState.proposals[governanceState.proposals.length - 1];
-    $("transferStatus").textContent = latest.large ? "Large transfer queued as proposal #" + latest.id + "; awaiting two approvals and timelock." : "Small transfer executed immediately. Treasury total is unchanged.";
+    $("transferStatus").textContent = latest.status === "pending" ? "Large transfer queued as proposal #" + latest.id + "; awaiting approvals and timelock." : latest.to === "stakingRewards" ? "Reward reserve funded for " + latest.tokenId + ". Treasury value moved from Reserve to Staking rewards." : "Transfer executed immediately. Treasury total is unchanged.";
     $("transferAmount").value = "";
   } catch (error) {
     $("transferStatus").textContent = error.message;
@@ -311,7 +317,7 @@ function renderStaking() {
   $("stakingWalletTotal").textContent = fmt(stakingState.staked[wallet]?.[tokenId] ?? 0);
   const rewardPreview = stakingRewardsState ? previewStakingReward(stakingState, stakingRewardsState, { wallet, tokenId, now: simulationClock }) : { accrued: 0, reserve: 0 };
   $("stakingRewardPreview").textContent = fmt(rewardPreview.accrued);
-  $("stakingReserve").textContent = fmt(rewardPreview.reserve);
+  $("stakingReserve").textContent = fmt(governanceState?.stakingRewardReserves[tokenId] ?? 0);
   $("stakingPaid").textContent = fmt(stakingRewardsState?.paidByToken[tokenId] ?? 0);
   $("stakingPeriodStatus").textContent = "Mode: " + stakingState.config.mode + " · period: " + stakingState.period.status + " · team controls period; all wallets may stake while open.";
   $("openStakingPeriod").disabled = !stakingState || stakingState.config.mode === "off" || stakingState.period.status === "open";
@@ -346,6 +352,11 @@ $("claimStakingRewards").addEventListener("click", () => {
   try {
     if (!stakingState || !stakingRewardsState) throw new Error("Run a market simulation first.");
     const result = claimStakingRewards(stakingState, stakingRewardsState, { wallet: $("stakingWallet").value, tokenId: $("stakingToken").value, now: simulationClock });
+    if (result.allowed) {
+      governanceState = recordStakingRewardPayout(governanceState, { tokenId: $("stakingToken").value, amount: result.entry.amount, now: simulationClock });
+      treasuryManager = governanceState.treasury;
+      renderTreasuryManager();
+    }
     stakingState = result.stakingState;
     stakingRewardsState = result.rewardsState;
     $("stakingPeriodStatus").textContent = (result.allowed ? "REWARDS CLAIMED — " : "CLAIM BLOCKED — ") + result.reason;
@@ -388,6 +399,11 @@ $("approveProposal").addEventListener("click", () => {
 $("executeProposal").addEventListener("click", () => {
   try { const proposalId = selectedProposalId(); if (!governanceState || !proposalId) throw new Error("Select a proposal first.");
     governanceState = executeTreasuryProposal(governanceState, { proposalId, now: simulationClock }); treasuryManager = governanceState.treasury;
+    const executedProposal = governanceState.proposals.find(proposal => proposal.id === proposalId);
+    if (executedProposal?.to === "stakingRewards") {
+      stakingRewardsState.reserveByToken[executedProposal.tokenId] = governanceState.stakingRewardReserves[executedProposal.tokenId] ?? 0;
+      renderStaking();
+    }
     renderTreasuryManager(); $("governanceStatus").textContent = "Proposal executed. Treasury balances updated."; }
   catch (error) { $("governanceStatus").textContent = error.message; }
 });
