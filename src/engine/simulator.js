@@ -67,7 +67,7 @@ export function runSimulation({
     buyEvents.push({
       walletId: tx.walletId, tokenId: tx.tokenId, side: "buy",
       delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
-      executionPrice: trade.price, fee: trade.fee, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee * trade.price
+      executionPrice: trade.price, fee: trade.fee, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee * trade.price
     });
   }
 
@@ -102,7 +102,7 @@ export function runSimulation({
     sellEvents.push({
       walletId: tx.walletId, tokenId: tx.tokenId, side: "sell",
       delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
-      executionPrice: trade.price, fee: trade.fee
+      executionPrice: trade.price, fee: trade.fee, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee
     });
   }
 
