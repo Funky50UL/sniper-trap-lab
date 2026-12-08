@@ -43,7 +43,7 @@ test("proposer cannot approve own proposal and duplicate approvals are rejected"
 });
 
 test("pending proposals reserve source funds against overcommitment", () => {
-  let state = createTreasuryGovernance(balances);
+  let state = createTreasuryGovernance({ liquidity: 10, developers: 0, burn: 0, reserve: 0 });
   state = submitGovernedTransfer(state, { from: "liquidity", to: "reserve", amount: 8, now: at });
   assert.throws(() => submitGovernedTransfer(state, { from: "liquidity", to: "burn", amount: 3, now: at }), /Insufficient/);
 });
