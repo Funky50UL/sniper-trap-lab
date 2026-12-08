@@ -50,7 +50,7 @@ export async function issueCodeLock(state, {
   if (secret.length < 8) throw new RangeError("Unlock codes must contain at least 8 characters");
   if (issuedTo !== null) issuedTo = requireText(issuedTo, "Recipient ID");
   if (expiresAt !== null && (!Number.isFinite(expiresAt) || expiresAt <= now)) throw new RangeError("Expiry must be a future timestamp or null");
-  if (!Number.isInteger(maxRedemptions) || maxRedemptions < 1) throw new RangeError("Max redemptions must be a positive integer");
+  if (maxRedemptions !== 1) throw new RangeError("A CODE LOCK can unlock exactly one NFT and must be single-use");
   if (!Array.isArray(requiredAchievements) || requiredAchievements.some(item => typeof item !== "string" || !item.trim())) {
     throw new TypeError("Required achievements must be an array of non-empty strings");
   }
