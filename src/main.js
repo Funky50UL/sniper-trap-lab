@@ -1,4 +1,5 @@
 import { runSimulation } from "./engine/simulator.js";
+import { createTreasuryManager, transferTreasuryFunds } from "./engine/treasury-manager.js";
 import { runTrapTournament } from "./traps/trap-engine.js";
 import "./style.css";
 
@@ -42,6 +43,16 @@ app.innerHTML = `
       <div class="section-head"><h2>Project fee treasury</h2><span class="pill">SIMULATED VAULT</span></div>
       <div class="metrics treasury-metrics"><div><small>Treasury balance</small><strong id="treasuryBalance">—</strong></div><div><small>Visible fee income</small><strong id="treasuryVisible">—</strong></div><div><small>Hidden fee income</small><strong id="treasuryHidden">—</strong></div><div><small>Unallocated</small><strong id="treasuryUnallocated">—</strong></div></div>
       <h3>Allocation balances</h3><div class="metrics allocation-metrics"><div><small>Liquidity</small><strong id="bucketLiquidity">—</strong></div><div><small>Developers</small><strong id="bucketDevelopers">—</strong></div><div><small>Burned</small><strong id="bucketBurn">—</strong></div><div><small>Reserve</small><strong id="bucketReserve">—</strong></div></div>
+      <h3>Manual treasury manager</h3>
+      <p class="hint">Move virtual funds between buckets. Transfers preserve total treasury value and cannot overdraw a source.</p>
+      <div class="treasury-transfer">
+        <label>From<select id="transferFrom"><option value="liquidity">Liquidity</option><option value="developers">Developers</option><option value="burn">Burn</option><option value="reserve">Reserve</option></select></label>
+        <label>To<select id="transferTo"><option value="reserve">Reserve</option><option value="liquidity">Liquidity</option><option value="developers">Developers</option><option value="burn">Burn</option></select></label>
+        <label>Amount<input id="transferAmount" type="number" min="0.0001" step="any" placeholder="0.00"></label>
+        <button id="transferFunds" class="secondary">Transfer funds</button>
+      </div>
+      <p id="transferStatus" class="hint" aria-live="polite">Run a simulation to initialize the treasury manager.</p>
+      <h3>Transfer history</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>From</th><th>To</th><th>Amount</th><th>Total after</th></tr></thead><tbody id="transferLedger"><tr><td colspan="5">No transfers yet.</td></tr></tbody></table></div>
       <h3>Fee collection ledger</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Side</th><th>Wallet</th><th>Visible fee</th><th>Hidden fee</th><th>Total credit</th><th>Liquidity</th><th>Developers</th><th>Burn</th><th>Reserve</th><th>Vault balance</th></tr></thead><tbody id="treasuryLedger"><tr><td colspan="11">Run a market simulation.</td></tr></tbody></table></div>
       <h3>Market states</h3><div id="markets" class="market-list"></div>
       <h3>Detection signals</h3><ul id="signals"><li>Run an experiment to begin.</li></ul>
@@ -66,6 +77,14 @@ app.innerHTML = `
 const $ = id => document.getElementById(id);
 const fmt = value => Number(value).toLocaleString(undefined, { maximumFractionDigits: 4 });
 const pct = value => `${value.toFixed(1)}%`;
+let treasuryManager = null;
+const bucketLabels = { liquidity: "Liquidity", developers: "Developers", burn: "Burn", reserve: "Reserve" };
+function renderTreasuryManager() {
+  if (!treasuryManager) return;
+  for (const key of Object.keys(bucketLabels)) $(`bucket${key[0].toUpperCase()}${key.slice(1)}`).textContent = fmt(treasuryManager.balances[key]);
+  $("treasuryBalance").textContent = fmt(treasuryManager.total);
+  $("transferLedger").innerHTML = treasuryManager.ledger.slice().reverse().map(entry => `<tr><td>${entry.id}</td><td>${bucketLabels[entry.from]}</td><td>${bucketLabels[entry.to]}</td><td>${fmt(entry.amount)}</td><td>${fmt(entry.totalAfter)}</td></tr>`).join("") || '<tr><td colspan="5">No transfers yet.</td></tr>';
+}
 const allocationIds = { liquidity: "allocLiquidity", developers: "allocDevelopers", burn: "allocBurn", reserve: "allocReserve" };
 function readAllocation() { return Object.fromEntries(Object.entries(allocationIds).map(([key,id]) => [key, Number($(id).value)])); }
 function updateAllocationTotal() { const total = Object.values(readAllocation()).reduce((sum,value) => sum + value, 0); $("allocationTotal").textContent = `${total.toFixed(1)}%`; $("allocationTotal").classList.toggle("invalid", Math.abs(total - 100) > 1e-9); }
@@ -83,6 +102,10 @@ $("run").addEventListener("click", () => {
       initialLiquidity: Number($("liquidity").value), feeBps: Number($("fee").value), hiddenFeeBps: Number($("hiddenFee").value),
       treasuryAllocation: readAllocation(), seed: Number($("seed").value)
     });
+    treasuryManager = createTreasuryManager(result.treasury.buckets);
+    $("transferStatus").textContent = "Treasury initialized. Transfers are virtual and recorded in the ledger.";
+    $("transferAmount").value = "";
+    renderTreasuryManager();
     $("executed").textContent = result.executed.toLocaleString();
     $("pnl").textContent = fmt(result.summary.totalPnl);
     $("winners").textContent = `${result.summary.profitableBots} / ${result.botCount}`;
@@ -108,6 +131,23 @@ $("run").addEventListener("click", () => {
     $("portfolios").innerHTML = selected.map(b => `<tr><td>${b.id}</td><td>${b.type}</td><td>${fmt(b.equity)}</td><td class="${b.pnl >= 0 ? "positive" : "negative"}">${fmt(b.pnl)}</td><td>${b.pnlPct.toFixed(2)}%</td></tr>`).join("");
     $("events").innerHTML = result.events.slice(-30).reverse().map(e => `<tr><td>${e.side.toUpperCase()}</td><td>${e.walletId}</td><td>${e.tokenId}</td><td>${e.delayMs} ms</td><td>${fmt(e.amountIn)}</td><td>${fmt(e.amountOut)}</td><td>${fmt(e.fee)}</td><td>${fmt(e.hiddenFee)} (${fmt(e.hiddenFeeQuoteEquivalent)} quote)</td></tr>`).join("");
   } catch (error) { alert(error.message); }
+});
+
+
+$("transferFunds").addEventListener("click", () => {
+  try {
+    if (!treasuryManager) throw new Error("Run a market simulation first.");
+    treasuryManager = transferTreasuryFunds(treasuryManager, {
+      from: $("transferFrom").value,
+      to: $("transferTo").value,
+      amount: Number($("transferAmount").value)
+    });
+    renderTreasuryManager();
+    $("transferStatus").textContent = "Transfer recorded. Treasury total is unchanged.";
+    $("transferAmount").value = "";
+  } catch (error) {
+    $("transferStatus").textContent = error.message;
+  }
 });
 
 $("tournament").addEventListener("click", () => {
