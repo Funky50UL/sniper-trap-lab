@@ -4,7 +4,7 @@ import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake } fro
 
 const setup = () => createStakingAccess({
   mode: "team-only", teamWallets: ["team-1"],
-  balances: { user-1: { TOKEN-1: 100 }, team-1: { TOKEN-1: 50 } }
+  balances: { "user-1": { "TOKEN-1": 100 }, "team-1": { "TOKEN-1": 50 } }
 });
 
 test("only team wallet can open and close periods", () => {
