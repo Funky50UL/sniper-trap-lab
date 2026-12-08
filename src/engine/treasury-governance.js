@@ -61,11 +61,13 @@ function availableBalance(state, bucket) {
   return state.treasury.balances[bucket] - reserved;
 }
 
-export function submitGovernedTransfer(state, { from, to, amount, proposer = "treasurer", now = Date.now() } = {}) {
+export function submitGovernedTransfer(state, { from, to, amount, tokenId, proposer = "treasurer", now = Date.now() } = {}) {
   if (!state || !state.treasury) throw new TypeError("Governance state is required");
   if (!TREASURY_BUCKETS.includes(from) || !TREASURY_BUCKETS.includes(to)) throw new RangeError("Unknown treasury bucket");
-  const tokenId = to === "stakingRewards" ? (typeof arguments[1]?.tokenId === "string" ? arguments[1].tokenId.trim() : "") : null;
-  if (to === "stakingRewards" && !tokenId) throw new TypeError("A token ID is required when funding staking rewards");
+  const rewardTokenId = to === "stakingRewards" ? (typeof tokenId === "string" ? tokenId.trim() : "") : null;
+  if (to === "stakingRewards" && from !== "reserve") throw new RangeError("Staking rewards can only be funded from the reserve bucket");
+  if (from === "stakingRewards") throw new RangeError("Staking reward funds can only leave through a reward claim");
+  if (to === "stakingRewards" && !rewardTokenId) throw new TypeError("A token ID is required when funding staking rewards");
   if (from === to) throw new RangeError("Source and destination must be different");
   if (!Number.isFinite(amount) || amount <= 0) throw new RangeError("Transfer amount must be positive and finite");
   if (typeof proposer !== "string" || !proposer.trim()) throw new TypeError("A proposer ID is required");
@@ -77,18 +79,18 @@ export function submitGovernedTransfer(state, { from, to, amount, proposer = "tr
   const id = state.proposals.length + 1;
   if (!isLarge || state.config.mode === "off") {
     const treasury = transferTreasuryFunds(state.treasury, { from, to, amount });
-    const proposal = { id, from, to, amount, tokenId, proposer, status: "executed", large: isLarge, approvals: [], requestedAt: now, executedAt: now, executeAfter: now };
+    const proposal = { id, from, to, amount, tokenId: rewardTokenId, proposer, status: "executed", large: isLarge, approvals: [], requestedAt: now, executedAt: now, executeAfter: now };
     const action = isLarge ? "multisig-disabled-transfer" : "immediate-transfer";
     return {
       ...state, treasury,
-      stakingRewardReserves: to === "stakingRewards" ? { ...state.stakingRewardReserves, [tokenId]: (state.stakingRewardReserves[tokenId] ?? 0) + amount } : state.stakingRewardReserves,
+      stakingRewardReserves: to === "stakingRewards" ? { ...state.stakingRewardReserves, [rewardTokenId]: (state.stakingRewardReserves[rewardTokenId] ?? 0) + amount } : state.stakingRewardReserves,
       proposals: [...state.proposals, proposal],
       auditLog: [...state.auditLog, { id, action, actor: proposer, at: now, status: "executed" }]
     };
   }
 
   const proposal = {
-    id, from, to, amount, tokenId, proposer, status: "pending", large: true,
+    id, from, to, amount, tokenId: rewardTokenId, proposer, status: "pending", large: true,
     approvals: [], requestedAt: now, executeAfter: now + state.config.delayMs
   };
   return {
@@ -137,5 +139,25 @@ export function cancelTreasuryProposal(state, { proposalId, actor, now = Date.no
     ...state,
     proposals: state.proposals.map(p => p.id === proposalId ? updated : p),
     auditLog: [...state.auditLog, { id: proposalId, action: "cancelled", actor, at: now, status: "cancelled" }]
+  };
+}
+
+export function recordStakingRewardPayout(state, { tokenId, amount, now = Date.now() } = {}) {
+  if (!state?.treasury || !state?.stakingRewardReserves) throw new TypeError("Treasury governance state is required");
+  if (typeof tokenId !== "string" || !tokenId.trim()) throw new TypeError("A reward token ID is required");
+  if (!Number.isFinite(amount) || amount <= 0) throw new RangeError("Reward payout must be positive and finite");
+  if (!Number.isFinite(now)) throw new TypeError("A finite simulation timestamp is required");
+  const token = tokenId.trim();
+  const reserve = state.stakingRewardReserves[token] ?? 0;
+  if (amount > reserve + 1e-12) throw new RangeError("Insufficient governed staking reward reserve");
+  const pool = state.treasury.balances.stakingRewards ?? 0;
+  if (amount > pool + 1e-12) throw new RangeError("Insufficient staking rewards treasury bucket");
+  const balances = { ...state.treasury.balances, stakingRewards: Math.max(0, pool - amount) };
+  const entry = { id: state.treasury.ledger.length + 1, action: "staking-reward-payout", from: "stakingRewards", to: "paid", tokenId: token, amount, balancesAfter: balances, totalAfter: state.treasury.total - amount, at: now };
+  return {
+    ...state,
+    treasury: { balances, total: entry.totalAfter, ledger: [...state.treasury.ledger, entry] },
+    stakingRewardReserves: { ...state.stakingRewardReserves, [token]: Math.max(0, reserve - amount) },
+    auditLog: [...state.auditLog, { action: "staking-reward-payout", tokenId: token, amount, at: now, status: "paid" }]
   };
 }
