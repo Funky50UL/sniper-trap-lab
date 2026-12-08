@@ -62,6 +62,7 @@ app.innerHTML = `
       <p id="governanceStatus" class="hint" aria-live="polite">Governance controls initialize after simulation.</p>
       </div>
       <h3>Proposal & audit ledger</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Transfer</th><th>Amount</th><th>Proposer</th><th>Approvals</th><th>Status</th><th>Unlock</th></tr></thead><tbody id="proposalLedger"><tr><td colspan="7">No proposals.</td></tr></tbody></table></div>
+      <h3>Governance audit log</h3><div class="table-wrap"><table><thead><tr><th>Proposal</th><th>Action</th><th>Actor</th><th>Time</th><th>Status</th></tr></thead><tbody id="governanceAudit"><tr><td colspan="5">No governance actions.</td></tr></tbody></table></div>
       <h3>Transfer history</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>From</th><th>To</th><th>Amount</th><th>Total after</th></tr></thead><tbody id="transferLedger"><tr><td colspan="5">No transfers yet.</td></tr></tbody></table></div>
       <h3>Fee collection ledger</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Side</th><th>Wallet</th><th>Visible fee</th><th>Hidden fee</th><th>Total credit</th><th>Liquidity</th><th>Developers</th><th>Burn</th><th>Reserve</th><th>Vault balance</th></tr></thead><tbody id="treasuryLedger"><tr><td colspan="11">Run a market simulation.</td></tr></tbody></table></div>
       <h3>Market states</h3><div id="markets" class="market-list"></div>
@@ -102,6 +103,7 @@ function renderGovernance() {
   if (!governanceState) return;
   const proposals = governanceState.proposals;
   $("proposalSelect").innerHTML = proposals.length ? proposals.map(p => '<option value="' + p.id + '">#' + p.id + ' · ' + bucketLabels[p.from] + ' → ' + bucketLabels[p.to] + ' · ' + p.status + '</option>').join("") : '<option value="">No proposals</option>';
+  $("governanceAudit").innerHTML = governanceState.auditLog.slice().reverse().map(entry => '<tr><td>#' + entry.id + '</td><td>' + entry.action + '</td><td>' + entry.actor + '</td><td>' + new Date(entry.at).toLocaleString() + '</td><td>' + entry.status + '</td></tr>').join("") || '<tr><td colspan="5">No governance actions.</td></tr>';
   $("proposalLedger").innerHTML = proposals.slice().reverse().map(p => '<tr><td>' + p.id + '</td><td>' + bucketLabels[p.from] + ' → ' + bucketLabels[p.to] + '</td><td>' + fmt(p.amount) + '</td><td>' + p.proposer + '</td><td>' + p.approvals.length + '/2</td><td>' + p.status + '</td><td>' + (p.large ? new Date(p.executeAfter).toLocaleString() : "Immediate") + '</td></tr>').join("") || '<tr><td colspan="7">No proposals.</td></tr>';
 }
 const allocationIds = { liquidity: "allocLiquidity", developers: "allocDevelopers", burn: "allocBurn", reserve: "allocReserve" };
