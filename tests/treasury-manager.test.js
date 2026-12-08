@@ -44,3 +44,9 @@ test("manager rejects negative or non-finite starting balances", () => {
   assert.throws(() => createTreasuryManager({ liquidity: -1 }), RangeError);
   assert.throws(() => createTreasuryManager({ reserve: NaN }), RangeError);
 });
+
+test("staking reward bucket cannot be manually drained or funded from arbitrary buckets", () => {
+  const manager = createTreasuryManager({ reserve: 10, stakingRewards: 5 });
+  assert.throws(() => transferTreasuryFunds(manager, { from: "stakingRewards", to: "reserve", amount: 1 }), /audited reward claim/);
+  assert.throws(() => transferTreasuryFunds(manager, { from: "liquidity", to: "stakingRewards", amount: 1 }), /reserve bucket/);
+});
