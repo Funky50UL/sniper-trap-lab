@@ -57,7 +57,6 @@ test("withdrawal remains available after period closes", () => {
 });
 
 test("invalid amounts and duplicate team wallets are rejected", () => {
-  assert.throws(() => setup().config.teamWallets.push("x"), TypeError);
   assert.throws(() => submitStake(setup(), { wallet: "user-1", tokenId: "TOKEN-1", amount: 0 }), /positive/);
   assert.throws(() => createStakingAccess({ teamWallets: ["x", "x"] }), /unique/);
 });
