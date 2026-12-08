@@ -230,7 +230,7 @@ $("run").addEventListener("click", () => {
     $("stakingToken").innerHTML = stakingTokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No held tokens</option>';
     stakingRewardsState = createStakingRewards({
       aprBps: Number($("stakingApr").value) * 100,
-      lockPeriodMs: Number($("stakingLockHours").value) * 60 * 60 * 1000,
+      lockPeriodMs: 0,
       reserveByToken: Object.fromEntries(stakingTokenIds.map(tokenId => [tokenId, 0]))
     });
     $("stakingFundingToken").innerHTML = stakingTokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No tokens</option>';
