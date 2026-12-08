@@ -1,6 +1,7 @@
 import { ConstantProductAMM } from "./amm.js";
 import { VirtualMempool } from "./mempool.js";
 import { createBot, planBotAction, BOT_TYPES } from "../bots/strategies.js";
+import { scoreBehavior } from "../traps/detector.js";
 
 function seededRandom(seed) {
   let state = seed >>> 0;
@@ -10,63 +11,132 @@ function seededRandom(seed) {
   };
 }
 
-export function runSimulation({
-  seed = 42, tokenCount = 5, botCount = 100, initialLiquidity = 1000,
-  feeBps = 30, maxActionsPerBot = 1
-} = {}) {
+function validateOptions({ seed, tokenCount, botCount, initialLiquidity, feeBps }) {
+  if (!Number.isInteger(seed)) throw new RangeError("seed must be an integer");
   if (!Number.isInteger(tokenCount) || tokenCount < 1 || tokenCount > 5) throw new RangeError("tokenCount must be 1..5");
   if (!Number.isInteger(botCount) || botCount < 1 || botCount > 10_000) throw new RangeError("botCount must be 1..10000");
-  if (!(initialLiquidity > 0)) throw new RangeError("initialLiquidity must be positive");
+  if (!(initialLiquidity > 0) || !Number.isFinite(initialLiquidity)) throw new RangeError("initialLiquidity must be positive and finite");
+  if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps >= 10_000) throw new RangeError("feeBps must be 0..9999");
+}
 
+export function runSimulation({
+  seed = 42, tokenCount = 5, botCount = 100, initialLiquidity = 1000,
+  feeBps = 30
+} = {}) {
+  validateOptions({ seed, tokenCount, botCount, initialLiquidity, feeBps });
   const random = seededRandom(seed);
   const markets = Array.from({ length: tokenCount }, (_, i) => ({
     tokenId: `TOKEN-${i + 1}`,
+    initialPrice: 1 / 1000,
     amm: new ConstantProductAMM({ baseReserve: initialLiquidity * 1000, quoteReserve: initialLiquidity, feeBps })
   }));
-  const mempool = new VirtualMempool();
-  const bots = Array.from({ length: botCount }, (_, i) => createBot({
-    id: `bot-${i + 1}`,
-    type: BOT_TYPES[Math.floor(random() * BOT_TYPES.length)],
-    budget: 1 + random() * 20,
-    latencyMs: Math.floor(random() * 1200),
-    priority: Math.floor(random() * 10)
-  }));
+  const bots = Array.from({ length: botCount }, (_, i) => {
+    const bot = createBot({
+      id: `bot-${i + 1}`,
+      type: BOT_TYPES[Math.floor(random() * BOT_TYPES.length)],
+      budget: 1 + random() * 20,
+      latencyMs: Math.floor(random() * 1200),
+      priority: Math.floor(random() * 10)
+    });
+    return { ...bot, initialCash: bot.budget, cash: bot.budget, holdings: new Map(), buyCount: 0, sellCount: 0, realizedFees: 0 };
+  });
 
-  const events = [];
+  const buyPool = new VirtualMempool();
+  const buyEvents = [];
   for (const bot of bots) {
     const market = markets[Math.floor(random() * markets.length)];
     const context = { liquidityAdded: true, signal: random() > 0.55, volatility: random() * 0.2 };
     const action = planBotAction(bot, market.amm.snapshot(), context);
     if (!action) continue;
-    mempool.submit({ ...action, tokenId: market.tokenId, walletId: bot.id, arrival: bot.latencyMs });
+    const amount = Math.min(bot.cash, action.amount);
+    if (amount <= 0) continue;
+    buyPool.submit({ botId: bot.id, walletId: bot.id, tokenId: market.tokenId, side: "buy", amount, priority: bot.priority, arrival: bot.latencyMs });
   }
 
-  for (const tx of mempool.drain()) {
+  for (const tx of buyPool.drain()) {
     const market = markets.find(m => m.tokenId === tx.tokenId);
-    const result = market.amm.buyBase(tx.amount);
     const bot = bots.find(b => b.id === tx.botId);
-    bot.spent += tx.amount;
-    bot.purchases += 1;
-    events.push({ walletId: tx.walletId, tokenId: tx.tokenId, delayMs: tx.arrival, amountIn: tx.amount, amountOut: result.amountOut, executionPrice: result.price });
+    const trade = market.amm.buyBase(tx.amount);
+    bot.cash -= tx.amount;
+    bot.holdings.set(tx.tokenId, (bot.holdings.get(tx.tokenId) ?? 0) + trade.amountOut);
+    bot.buyCount += 1;
+    bot.realizedFees += trade.fee;
+    buyEvents.push({
+      walletId: tx.walletId, tokenId: tx.tokenId, side: "buy",
+      delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
+      executionPrice: trade.price, fee: trade.fee
+    });
   }
 
-  const detection = events.length ? (awaitlessScore(events)) : { score: 0, signals: [] };
+  const sellPool = new VirtualMempool();
+  for (const bot of bots) {
+    const tokenId = [...bot.holdings.keys()][0];
+    if (!tokenId) continue;
+    const held = bot.holdings.get(tokenId);
+    const sellFractions = {
+      instant: 0.85, "liquidity-watcher": 0.55, "copy-trader": 0.35,
+      "multi-wallet": 0.65, adaptive: random() < 0.5 ? 0.25 : 0.75
+    };
+    const fraction = sellFractions[bot.type];
+    const delay = bot.latencyMs + 500 + Math.floor(random() * 2500);
+    sellPool.submit({
+      botId: bot.id, walletId: bot.id, tokenId, side: "sell",
+      amount: held * fraction, priority: bot.priority, arrival: delay
+    });
+  }
+
+  const sellEvents = [];
+  for (const tx of sellPool.drain()) {
+    const market = markets.find(m => m.tokenId === tx.tokenId);
+    const bot = bots.find(b => b.id === tx.botId);
+    const trade = market.amm.sellBase(tx.amount);
+    bot.cash += trade.amountOut;
+    bot.holdings.set(tx.tokenId, Math.max(0, (bot.holdings.get(tx.tokenId) ?? 0) - tx.amount));
+    bot.sellCount += 1;
+    bot.realizedFees += trade.fee * market.amm.spotPrice;
+    sellEvents.push({
+      walletId: tx.walletId, tokenId: tx.tokenId, side: "sell",
+      delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
+      executionPrice: trade.price, fee: trade.fee
+    });
+  }
+
+  const marketResults = markets.map(m => ({
+    tokenId: m.tokenId, initialPrice: m.initialPrice, ...m.amm.snapshot()
+  }));
+  const finalPrices = new Map(marketResults.map(m => [m.tokenId, m.spotPrice]));
+  const botResults = bots.map(bot => {
+    let markedHoldings = 0;
+    for (const [tokenId, amount] of bot.holdings) markedHoldings += amount * finalPrices.get(tokenId);
+    const equity = bot.cash + markedHoldings;
+    const pnl = equity - bot.initialCash;
+    return {
+      id: bot.id, type: bot.type, initialCash: bot.initialCash,
+      cash: bot.cash, markedHoldings, equity, pnl,
+      pnlPct: bot.initialCash ? pnl / bot.initialCash * 100 : 0,
+      buys: bot.buyCount, sells: bot.sellCount, feesPaid: bot.realizedFees
+    };
+  });
+
+  const totalInitial = botResults.reduce((sum, b) => sum + b.initialCash, 0);
+  const totalEquity = botResults.reduce((sum, b) => sum + b.equity, 0);
+  const totalPnl = totalEquity - totalInitial;
+  const events = [...buyEvents, ...sellEvents];
+  const buyDetection = scoreBehavior(buyEvents);
+  const summary = {
+    totalInitial, totalEquity, totalPnl,
+    pnlPct: totalInitial ? totalPnl / totalInitial * 100 : 0,
+    profitableBots: botResults.filter(b => b.pnl > 1e-9).length,
+    losingBots: botResults.filter(b => b.pnl < -1e-9).length,
+    flatBots: botResults.filter(b => Math.abs(b.pnl) <= 1e-9).length,
+    buyCount: buyEvents.length, sellCount: sellEvents.length,
+    totalVolume: [...buyEvents, ...sellEvents].reduce((sum, e) => sum + (e.side === "buy" ? e.amountIn : e.amountOut), 0),
+    feesQuoteEquivalent: botResults.reduce((sum, b) => sum + b.feesPaid, 0)
+  };
+
   return {
     seed, tokenCount, botCount, executed: events.length,
-    markets: markets.map(m => ({ tokenId: m.tokenId, ...m.amm.snapshot() })),
-    detection, events
+    markets: marketResults, bots: botResults, summary,
+    detection: buyDetection, events
   };
-}
-
-function awaitlessScore(events) {
-  const total = events.length;
-  const fast = events.filter(e => e.delayMs <= 250).length / total;
-  const walletCounts = new Map();
-  for (const e of events) walletCounts.set(e.walletId, (walletCounts.get(e.walletId) ?? 0) + 1);
-  const repeated = [...walletCounts.values()].filter(n => n > 1).length / Math.max(1, walletCounts.size);
-  const score = Math.round(Math.min(100, fast * 45 + repeated * 25));
-  const signals = [];
-  if (fast > 0.6) signals.push("high share of near-launch actions");
-  if (repeated > 0.5) signals.push("many wallets submitted multiple actions");
-  return { score, signals };
 }
