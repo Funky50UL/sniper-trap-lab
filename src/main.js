@@ -1,6 +1,5 @@
 import { runSimulation } from "./engine/simulator.js";
 import { runTrapTournament } from "./traps/trap-engine.js";
-import { DEFAULT_TREASURY_ALLOCATION } from "./engine/treasury.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
@@ -82,7 +81,7 @@ $("run").addEventListener("click", () => {
     const result = runSimulation({
       tokenCount: Number($("tokens").value), botCount: Number($("bots").value),
       initialLiquidity: Number($("liquidity").value), feeBps: Number($("fee").value), hiddenFeeBps: Number($("hiddenFee").value),
-      seed: Number($("seed").value)
+      treasuryAllocation: readAllocation(), seed: Number($("seed").value)
     });
     $("executed").textContent = result.executed.toLocaleString();
     $("pnl").textContent = fmt(result.summary.totalPnl);
