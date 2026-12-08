@@ -1,4 +1,4 @@
-const BUCKETS = Object.freeze(["liquidity", "developers", "burn", "reserve"]);
+const BUCKETS = Object.freeze(["liquidity", "developers", "burn", "reserve", "stakingRewards"]);
 
 function validateBalances(balances) {
   if (!balances || typeof balances !== "object") throw new TypeError("Treasury balances are required");
