@@ -40,8 +40,9 @@ export function createTreasuryGovernance(initialBalances = {}, overrides = {}) {
   const config = validateConfig({
     ...DEFAULT_GOVERNANCE,
     ...overrides,
-    ...preset,
-    mode
+    mode,
+    requiredApprovals: overrides.requiredApprovals ?? preset.requiredApprovals,
+    approvers: overrides.approvers ?? preset.approvers
   });
   const treasury = createTreasuryManager(initialBalances);
   return {
