@@ -65,10 +65,10 @@ test("partial early exit after a claim preserves claimed reward accounting", () 
   staking = setStakingPeriod(staking, { action: "open", wallet: "team", now: 0 }).state;
   staking = submitStake(staking, { wallet: "user", tokenId: "T", amount: 50, tierId: "gold", now: 0 }).state;
   const rewards = createStakingRewards({ aprBps: 500, reserveByToken: { T: 100 } });
-  const paid = claimStakingRewards(staking, rewards, { wallet: "user", tokenId: "T", now: year / 2 });
+  const paid = claimStakingRewards(staking, rewards, { wallet: "user", tokenId: "T", now: year * 30 / 365 });
   assert.equal(paid.allowed, true);
-  const exited = earlyExitStake(paid.stakingState, { wallet: "user", tokenId: "T", amount: 20, now: year * 0.75 });
+  const exited = earlyExitStake(paid.stakingState, { wallet: "user", tokenId: "T", amount: 20, now: year * 60 / 365 });
   assert.equal(exited.allowed, true);
   const preview = previewStakingReward(exited.state, paid.rewardsState, { wallet: "user", tokenId: "T", now: year });
-  assert.ok(Math.abs(preview.accrued - 2) < 1e-10);
+  assert.ok(Math.abs(preview.accrued - (1065 / 365)) < 1e-10);
 });
