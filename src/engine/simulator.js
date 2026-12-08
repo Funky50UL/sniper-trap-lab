@@ -68,7 +68,7 @@ export function runSimulation({
     buyEvents.push({
       walletId: tx.walletId, tokenId: tx.tokenId, side: "buy",
       delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
-      executionPrice: trade.price, fee: trade.fee, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee * trade.price
+      executionPrice: trade.price, fee: trade.fee, visibleFeeQuoteEquivalent: trade.fee, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee * trade.price
     });
   }
 
@@ -104,7 +104,7 @@ export function runSimulation({
     sellEvents.push({
       walletId: tx.walletId, tokenId: tx.tokenId, side: "sell",
       delayMs: tx.arrival, amountIn: tx.amount, amountOut: trade.amountOut,
-      executionPrice: trade.price, fee: trade.fee, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee
+      executionPrice: trade.price, fee: trade.fee, visibleFeeQuoteEquivalent: trade.fee * market.amm.spotPrice, hiddenFee: trade.hiddenFee, hiddenFeeQuoteEquivalent: trade.hiddenFee
     });
   }
 
@@ -137,7 +137,7 @@ export function runSimulation({
     hiddenFees: hiddenFeesQuoteEquivalent,
     balance: visibleFeesQuoteEquivalent + hiddenFeesQuoteEquivalent,
     ledger: events.map((event, index) => {
-      const visible = event.side === "buy" ? event.fee : event.fee * markets.find(m => m.tokenId === event.tokenId).amm.spotPrice;
+      const visible = event.visibleFeeQuoteEquivalent;
       const hidden = event.hiddenFeeQuoteEquivalent;
       return { id: index + 1, walletId: event.walletId, tokenId: event.tokenId, side: event.side, visibleFee: visible, hiddenFee: hidden, totalFee: visible + hidden };
     })
