@@ -117,6 +117,29 @@ export function submitStake(state, { wallet, tokenId, amount, tierId = null, now
   return { state: nextState, allowed: true, reason, entry };
 }
 
+
+function splitPositionPrincipal(positions, selectedPositions, amount, now, nextPositionId) {
+  const selectedIds = new Set(selectedPositions.map(position => position.id));
+  let remaining = amount;
+  let nextId = nextPositionId;
+  const updated = [];
+  const closed = [];
+  for (const position of positions) {
+    if (!selectedIds.has(position.id) || remaining <= 1e-12) {
+      updated.push(position);
+      continue;
+    }
+    const taken = Math.min(position.principal, remaining);
+    remaining -= taken;
+    const claimedPart = position.principal > 0 ? position.claimedReward * (taken / position.principal) : 0;
+    const rest = Math.max(0, position.principal - taken);
+    updated.push({ ...position, principal: rest, claimedReward: Math.max(0, position.claimedReward - claimedPart), closedAt: rest <= 1e-12 ? now : position.closedAt });
+    closed.push({ ...position, id: nextId++, principal: taken, claimedReward: claimedPart, closedAt: now });
+  }
+  if (remaining > 1e-8) throw new RangeError("Selected positions do not cover the requested exit amount");
+  return { positions: updated.concat(closed), nextPositionId: nextId };
+}
+
 // Withdrawals remain available even after the period closes or new staking is disabled.
 export function withdrawStake(state, { wallet, tokenId, amount, now = Date.now() } = {}) {
   if (!state?.staked) throw new TypeError("Staking access state is required");
@@ -132,24 +155,10 @@ export function withdrawStake(state, { wallet, tokenId, amount, now = Date.now()
   const reason = allowed ? "Withdrawal accepted" : staked + 1e-12 < amount ? "Insufficient staked balance" : "Stake is still locked";
   const entry = { action: "withdraw", wallet: actor, tokenId: token, amount, allowed, reason, at: now };
   if (!allowed) return { state: { ...state, auditLog: [...state.auditLog, entry] }, allowed, reason, entry };
-  let remaining = amount;
-  const positions = (state.positions ?? []).map(position => {
-    if (position.wallet !== actor || position.tokenId !== token || position.closedAt !== null || now < position.lockUntil || remaining <= 0) return position;
-    const taken = Math.min(position.principal, remaining);
-    remaining -= taken;
-    return { ...position, principal: position.principal - taken, closedAt: position.principal - taken <= 1e-12 ? now : position.closedAt };
-  });
-  let toRecord = amount;
-  const closedTranches = [];
-  for (const position of eligiblePositions) {
-    if (toRecord <= 0) break;
-    const taken = Math.min(position.principal, toRecord);
-    closedTranches.push({ ...position, id: (state.nextPositionId ?? 1) + closedTranches.length, principal: taken, closedAt: now });
-    toRecord -= taken;
-  }
+  const split = splitPositionPrincipal(state.positions ?? [], eligiblePositions, amount, now, state.nextPositionId ?? 1);
   return {
     state: {
-      ...state, positions: positions.concat(closedTranches), nextPositionId: (state.nextPositionId ?? 1) + closedTranches.length,
+      ...state, positions: split.positions, nextPositionId: split.nextPositionId,
       staked: { ...state.staked, [actor]: { ...state.staked[actor], [token]: Math.max(0, staked - amount) } },
       balances: { ...state.balances, [actor]: { ...(state.balances[actor] ?? {}), [token]: (state.balances[actor]?.[token] ?? 0) + amount } },
       totalStaked: { ...state.totalStaked, [token]: Math.max(0, (state.totalStaked[token] ?? 0) - amount) },
@@ -171,28 +180,20 @@ export function earlyExitStake(state, { wallet, tokenId, amount, now = Date.now(
     return { state: { ...state, auditLog: [...state.auditLog, entry] }, allowed: false, reason: entry.reason, entry };
   }
   let remaining = amount, penalty = 0;
-  const positions = state.positions.map(position => {
-    if (!locked.some(item => item.id === position.id) || remaining <= 1e-12) return position;
+  for (const position of locked) {
+    if (remaining <= 1e-12) break;
     const taken = Math.min(position.principal, remaining);
     remaining -= taken;
     penalty += taken * position.earlyExitPenaltyBps / 10000;
-    return { ...position, principal: position.principal - taken };
-  });
-  let toClose = amount;
-  const closedTranches = [];
-  for (const position of locked) {
-    if (toClose <= 1e-12) break;
-    const taken = Math.min(position.principal, toClose);
-    closedTranches.push({ ...position, id: (state.nextPositionId ?? 1) + closedTranches.length, principal: taken, closedAt: now });
-    toClose -= taken;
   }
+  const split = splitPositionPrincipal(state.positions, locked, amount, now, state.nextPositionId ?? 1);
   const returned = Math.max(0, amount - penalty);
   const entry = { action: "early-exit", wallet: actor, tokenId: token, amount, penalty, returned, allowed: true, reason: "Early exit accepted; penalty withheld", at: now };
   return {
     state: {
       ...state,
-      positions: positions.concat(closedTranches),
-      nextPositionId: (state.nextPositionId ?? 1) + closedTranches.length,
+      positions: split.positions,
+      nextPositionId: split.nextPositionId,
       staked: { ...state.staked, [actor]: { ...state.staked[actor], [token]: Math.max(0, (state.staked[actor]?.[token] ?? 0) - amount) } },
       balances: { ...state.balances, [actor]: { ...(state.balances[actor] ?? {}), [token]: (state.balances[actor]?.[token] ?? 0) + returned } },
       totalStaked: { ...state.totalStaked, [token]: Math.max(0, (state.totalStaked[token] ?? 0) - amount) },
