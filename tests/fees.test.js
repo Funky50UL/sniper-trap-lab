@@ -34,3 +34,25 @@ test("simulation reports visible and hidden fees independently", () => {
 test("invalid hidden fee is rejected", () => {
   assert.throws(() => runSimulation({ hiddenFeeBps: 10000 }), RangeError);
 });
+
+test("treasury balance equals collected visible and hidden fees with a cumulative ledger", () => {
+  const result = runSimulation({ seed: 42, botCount: 160, feeBps: 30, hiddenFeeBps: 50 });
+  const { treasury } = result;
+  assert.ok(treasury.balance > 0);
+  assert.equal(treasury.balance, treasury.visibleFees + treasury.hiddenFees);
+  assert.equal(treasury.ledger.length, result.executed);
+  const ledgerTotal = treasury.ledger.reduce((sum, entry) => sum + entry.totalFee, 0);
+  assert.ok(Math.abs(ledgerTotal - treasury.balance) < 1e-9);
+  assert.ok(Math.abs(treasury.ledger.at(-1).balanceAfter - treasury.balance) < 1e-9);
+  for (const entry of treasury.ledger) {
+    assert.ok(entry.visibleFee >= 0 && entry.hiddenFee >= 0);
+    assert.ok(Math.abs(entry.totalFee - entry.visibleFee - entry.hiddenFee) < 1e-12);
+  }
+});
+
+test("zero fee configuration leaves treasury empty", () => {
+  const result = runSimulation({ seed: 21, botCount: 80, feeBps: 0, hiddenFeeBps: 0 });
+  assert.equal(result.treasury.balance, 0);
+  assert.equal(result.treasury.visibleFees, 0);
+  assert.equal(result.treasury.hiddenFees, 0);
+});
