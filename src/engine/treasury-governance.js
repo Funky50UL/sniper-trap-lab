@@ -1,28 +1,48 @@
 import { createTreasuryManager, transferTreasuryFunds, TREASURY_BUCKETS } from "./treasury-manager.js";
 
+export const GOVERNANCE_MODES = Object.freeze({
+  off: Object.freeze({ requiredApprovals: 0, approvers: [] }),
+  "2of3": Object.freeze({ requiredApprovals: 2, approvers: ["guardian-1", "guardian-2", "guardian-3"] }),
+  "3of5": Object.freeze({ requiredApprovals: 3, approvers: ["guardian-1", "guardian-2", "guardian-3", "guardian-4", "guardian-5"] }),
+  "4of5": Object.freeze({ requiredApprovals: 4, approvers: ["guardian-1", "guardian-2", "guardian-3", "guardian-4", "guardian-5"] })
+});
+
 export const DEFAULT_GOVERNANCE = Object.freeze({
+  mode: "2of3",
   largeTransferPercent: 10,
   delayMs: 72 * 60 * 60 * 1000,
-  requiredApprovals: 2,
-  approvers: Object.freeze(["guardian-1", "guardian-2", "guardian-3"])
+  ...GOVERNANCE_MODES["2of3"]
 });
 
 function validateConfig(config) {
+  if (!Object.hasOwn(GOVERNANCE_MODES, config.mode)) throw new RangeError("Unknown governance mode");
   if (!Number.isFinite(config.largeTransferPercent) || config.largeTransferPercent <= 0 || config.largeTransferPercent > 100) {
     throw new RangeError("Large transfer threshold must be in (0, 100]");
   }
   if (!Number.isFinite(config.delayMs) || config.delayMs < 0) throw new RangeError("Timelock delay must be non-negative");
-  if (!Number.isInteger(config.requiredApprovals) || config.requiredApprovals < 1) throw new RangeError("At least one approval is required");
-  if (!Array.isArray(config.approvers) || config.approvers.length < config.requiredApprovals ||
-      new Set(config.approvers).size !== config.approvers.length ||
+  if (!Number.isInteger(config.requiredApprovals) || config.requiredApprovals < 0) throw new RangeError("Approval count must be a non-negative integer");
+  if (!Array.isArray(config.approvers) || new Set(config.approvers).size !== config.approvers.length ||
       config.approvers.some(id => typeof id !== "string" || !id.trim())) {
-    throw new RangeError("Approver list must contain enough unique actor IDs");
+    throw new RangeError("Approver IDs must be unique non-empty strings");
+  }
+  const preset = GOVERNANCE_MODES[config.mode];
+  if (config.requiredApprovals !== preset.requiredApprovals ||
+      JSON.stringify(config.approvers) !== JSON.stringify(preset.approvers)) {
+    throw new RangeError("Approval quorum must match the selected governance mode");
   }
   return config;
 }
 
 export function createTreasuryGovernance(initialBalances = {}, overrides = {}) {
-  const config = validateConfig({ ...DEFAULT_GOVERNANCE, ...overrides });
+  const mode = overrides.mode ?? DEFAULT_GOVERNANCE.mode;
+  const preset = GOVERNANCE_MODES[mode];
+  if (!preset) throw new RangeError("Unknown governance mode");
+  const config = validateConfig({
+    ...DEFAULT_GOVERNANCE,
+    ...overrides,
+    ...preset,
+    mode
+  });
   const treasury = createTreasuryManager(initialBalances);
   return {
     treasury,
@@ -49,15 +69,16 @@ export function submitGovernedTransfer(state, { from, to, amount, proposer = "tr
   if (amount > availableBalance(state, from) + 1e-12) throw new RangeError("Insufficient unreserved source balance");
 
   const largeThreshold = state.treasury.total * state.config.largeTransferPercent / 100;
-  const id = state.proposals.length + 1;
   const isLarge = amount >= largeThreshold && largeThreshold > 0;
-  if (!isLarge) {
+  const id = state.proposals.length + 1;
+  if (!isLarge || state.config.mode === "off") {
     const treasury = transferTreasuryFunds(state.treasury, { from, to, amount });
-    const proposal = { id, from, to, amount, proposer, status: "executed", large: false, approvals: [], requestedAt: now, executedAt: now, executeAfter: now };
+    const proposal = { id, from, to, amount, proposer, status: "executed", large: isLarge, approvals: [], requestedAt: now, executedAt: now, executeAfter: now };
+    const action = isLarge ? "multisig-disabled-transfer" : "immediate-transfer";
     return {
       ...state, treasury,
       proposals: [...state.proposals, proposal],
-      auditLog: [...state.auditLog, { id, action: "immediate-transfer", actor: proposer, at: now, status: "executed" }]
+      auditLog: [...state.auditLog, { id, action, actor: proposer, at: now, status: "executed" }]
     };
   }
 
