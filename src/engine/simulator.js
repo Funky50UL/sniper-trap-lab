@@ -2,6 +2,7 @@ import { ConstantProductAMM } from "./amm.js";
 import { VirtualMempool } from "./mempool.js";
 import { createBot, planBotAction, BOT_TYPES } from "../bots/strategies.js";
 import { scoreBehavior } from "../traps/detector.js";
+import { createTreasury, DEFAULT_TREASURY_ALLOCATION, validateTreasuryAllocation } from "./treasury.js";
 
 function seededRandom(seed) {
   let state = seed >>> 0;
@@ -22,9 +23,10 @@ function validateOptions({ seed, tokenCount, botCount, initialLiquidity, feeBps,
 
 export function runSimulation({
   seed = 42, tokenCount = 5, botCount = 100, initialLiquidity = 1000,
-  feeBps = 30, hiddenFeeBps = 0
+  feeBps = 30, hiddenFeeBps = 0, treasuryAllocation = DEFAULT_TREASURY_ALLOCATION
 } = {}) {
   validateOptions({ seed, tokenCount, botCount, initialLiquidity, feeBps, hiddenFeeBps });
+  validateTreasuryAllocation(treasuryAllocation);
   const random = seededRandom(seed);
   const markets = Array.from({ length: tokenCount }, (_, i) => ({
     tokenId: `TOKEN-${i + 1}`,
@@ -132,18 +134,17 @@ export function runSimulation({
   const buyDetection = scoreBehavior(buyEvents);
   const visibleFeesQuoteEquivalent = botResults.reduce((sum, b) => sum + b.visibleFeesPaid, 0);
   const hiddenFeesQuoteEquivalent = botResults.reduce((sum, b) => sum + b.hiddenFeesPaidQuote, 0);
-  const treasury = {
+  const feeLedger = events.map((event, index) => ({
+    id: index + 1, walletId: event.walletId, tokenId: event.tokenId, side: event.side,
+    visibleFee: event.visibleFeeQuoteEquivalent,
+    hiddenFee: event.hiddenFeeQuoteEquivalent
+  }));
+  const treasury = createTreasury({
     visibleFees: visibleFeesQuoteEquivalent,
     hiddenFees: hiddenFeesQuoteEquivalent,
-    balance: visibleFeesQuoteEquivalent + hiddenFeesQuoteEquivalent,
-    ledger: events.map((event, index) => {
-      const visible = event.visibleFeeQuoteEquivalent;
-      const hidden = event.hiddenFeeQuoteEquivalent;
-      return { id: index + 1, walletId: event.walletId, tokenId: event.tokenId, side: event.side, visibleFee: visible, hiddenFee: hidden, totalFee: visible + hidden };
-    })
-  };
-  let runningBalance = 0;
-  for (const entry of treasury.ledger) { runningBalance += entry.totalFee; entry.balanceAfter = runningBalance; }
+    ledger: feeLedger,
+    allocation: treasuryAllocation
+  });
   const summary = {
     totalInitial, totalEquity, totalPnl,
     pnlPct: totalInitial ? totalPnl / totalInitial * 100 : 0,
