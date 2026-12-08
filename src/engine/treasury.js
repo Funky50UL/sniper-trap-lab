@@ -43,7 +43,7 @@ export function createTreasury({ visibleFees = 0, hiddenFees = 0, ledger = [], a
       assigned += amount;
     }
     balance += totalFee;
-    entries.push({ ...item, allocation: credited, balanceAfter: balance });
+    entries.push({ ...item, totalFee, allocation: credited, balanceAfter: balance });
   }
 
   return {
