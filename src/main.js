@@ -1,5 +1,5 @@
 import { runSimulation } from "./engine/simulator.js";
-import { createTreasuryManager, transferTreasuryFunds } from "./engine/treasury-manager.js";
+import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal } from "./engine/treasury-governance.js";
 import { runTrapTournament } from "./traps/trap-engine.js";
 import "./style.css";
 
@@ -49,9 +49,19 @@ app.innerHTML = `
         <label>From<select id="transferFrom"><option value="liquidity">Liquidity</option><option value="developers">Developers</option><option value="burn">Burn</option><option value="reserve">Reserve</option></select></label>
         <label>To<select id="transferTo"><option value="reserve">Reserve</option><option value="liquidity">Liquidity</option><option value="developers">Developers</option><option value="burn">Burn</option></select></label>
         <label>Amount<input id="transferAmount" type="number" min="0.0001" step="any" placeholder="0.00"></label>
-        <button id="transferFunds" class="secondary">Transfer funds</button>
+        <label>Requesting role<select id="transferProposer"><option value="treasurer">Treasurer</option><option value="guardian-1">Guardian 1</option><option value="guardian-2">Guardian 2</option><option value="guardian-3">Guardian 3</option></select></label>
+        <button id="transferFunds" class="secondary">Request transfer</button>
       </div>
       <p id="transferStatus" class="hint" aria-live="polite">Run a simulation to initialize the treasury manager.</p>
+      <div class="governance-panel">
+      <h3>Governance controls</h3>
+      <p class="hint">Large transfer threshold: 10% of treasury · 2 independent approvals · 72-hour timelock.</p>
+      <label>Proposal<select id="proposalSelect"><option value="">No proposals</option></select></label>
+      <label>Approving guardian<select id="approverSelect"><option value="guardian-1">Guardian 1</option><option value="guardian-2">Guardian 2</option><option value="guardian-3">Guardian 3</option></select></label>
+      <div class="governance-actions"><button id="approveProposal" class="secondary">Approve</button><button id="executeProposal" class="secondary">Execute if ready</button><button id="cancelProposal" class="danger">Cancel</button><button id="advanceClock" class="secondary">Advance clock +72h</button></div>
+      <p id="governanceStatus" class="hint" aria-live="polite">Governance controls initialize after simulation.</p>
+      </div>
+      <h3>Proposal & audit ledger</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Transfer</th><th>Amount</th><th>Proposer</th><th>Approvals</th><th>Status</th><th>Unlock</th></tr></thead><tbody id="proposalLedger"><tr><td colspan="7">No proposals.</td></tr></tbody></table></div>
       <h3>Transfer history</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>From</th><th>To</th><th>Amount</th><th>Total after</th></tr></thead><tbody id="transferLedger"><tr><td colspan="5">No transfers yet.</td></tr></tbody></table></div>
       <h3>Fee collection ledger</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Side</th><th>Wallet</th><th>Visible fee</th><th>Hidden fee</th><th>Total credit</th><th>Liquidity</th><th>Developers</th><th>Burn</th><th>Reserve</th><th>Vault balance</th></tr></thead><tbody id="treasuryLedger"><tr><td colspan="11">Run a market simulation.</td></tr></tbody></table></div>
       <h3>Market states</h3><div id="markets" class="market-list"></div>
@@ -78,12 +88,21 @@ const $ = id => document.getElementById(id);
 const fmt = value => Number(value).toLocaleString(undefined, { maximumFractionDigits: 4 });
 const pct = value => `${value.toFixed(1)}%`;
 let treasuryManager = null;
+let governanceState = null;
+let simulationClock = Date.now();
 const bucketLabels = { liquidity: "Liquidity", developers: "Developers", burn: "Burn", reserve: "Reserve" };
 function renderTreasuryManager() {
   if (!treasuryManager) return;
   for (const key of Object.keys(bucketLabels)) $(`bucket${key[0].toUpperCase()}${key.slice(1)}`).textContent = fmt(treasuryManager.balances[key]);
   $("treasuryBalance").textContent = fmt(treasuryManager.total);
   $("transferLedger").innerHTML = treasuryManager.ledger.slice().reverse().map(entry => `<tr><td>${entry.id}</td><td>${bucketLabels[entry.from]}</td><td>${bucketLabels[entry.to]}</td><td>${fmt(entry.amount)}</td><td>${fmt(entry.totalAfter)}</td></tr>`).join("") || '<tr><td colspan="5">No transfers yet.</td></tr>';
+  renderGovernance();
+}
+function renderGovernance() {
+  if (!governanceState) return;
+  const proposals = governanceState.proposals;
+  $("proposalSelect").innerHTML = proposals.length ? proposals.map(p => '<option value="' + p.id + '">#' + p.id + ' · ' + bucketLabels[p.from] + ' → ' + bucketLabels[p.to] + ' · ' + p.status + '</option>').join("") : '<option value="">No proposals</option>';
+  $("proposalLedger").innerHTML = proposals.slice().reverse().map(p => '<tr><td>' + p.id + '</td><td>' + bucketLabels[p.from] + ' → ' + bucketLabels[p.to] + '</td><td>' + fmt(p.amount) + '</td><td>' + p.proposer + '</td><td>' + p.approvals.length + '/2</td><td>' + p.status + '</td><td>' + (p.large ? new Date(p.executeAfter).toLocaleString() : "Immediate") + '</td></tr>').join("") || '<tr><td colspan="7">No proposals.</td></tr>';
 }
 const allocationIds = { liquidity: "allocLiquidity", developers: "allocDevelopers", burn: "allocBurn", reserve: "allocReserve" };
 function readAllocation() { return Object.fromEntries(Object.entries(allocationIds).map(([key,id]) => [key, Number($(id).value)])); }
@@ -102,7 +121,9 @@ $("run").addEventListener("click", () => {
       initialLiquidity: Number($("liquidity").value), feeBps: Number($("fee").value), hiddenFeeBps: Number($("hiddenFee").value),
       treasuryAllocation: readAllocation(), seed: Number($("seed").value)
     });
-    treasuryManager = createTreasuryManager(result.treasury.buckets);
+    governanceState = createTreasuryGovernance(result.treasury.buckets);
+    treasuryManager = governanceState.treasury;
+    simulationClock = Date.now();
     $("transferStatus").textContent = "Treasury initialized. Transfers are virtual and recorded in the ledger.";
     $("transferAmount").value = "";
     renderTreasuryManager();
@@ -137,19 +158,44 @@ $("run").addEventListener("click", () => {
 $("transferFunds").addEventListener("click", () => {
   try {
     if (!treasuryManager) throw new Error("Run a market simulation first.");
-    treasuryManager = transferTreasuryFunds(treasuryManager, {
+    if (!governanceState) throw new Error("Run a market simulation first.");
+    governanceState = submitGovernedTransfer(governanceState, {
       from: $("transferFrom").value,
       to: $("transferTo").value,
-      amount: Number($("transferAmount").value)
+      amount: Number($("transferAmount").value),
+      proposer: $("transferProposer").value,
+      now: simulationClock
     });
+    treasuryManager = governanceState.treasury;
     renderTreasuryManager();
-    $("transferStatus").textContent = "Transfer recorded. Treasury total is unchanged.";
+    const latest = governanceState.proposals[governanceState.proposals.length - 1];
+    $("transferStatus").textContent = latest.large ? "Large transfer queued as proposal #" + latest.id + "; awaiting two approvals and timelock." : "Small transfer executed immediately. Treasury total is unchanged.";
     $("transferAmount").value = "";
   } catch (error) {
     $("transferStatus").textContent = error.message;
   }
 });
 
+function selectedProposalId() { const value = Number($("proposalSelect").value); return Number.isInteger(value) && value > 0 ? value : null; }
+$("approveProposal").addEventListener("click", () => {
+  try { const proposalId = selectedProposalId(); if (!governanceState || !proposalId) throw new Error("Select a proposal first.");
+    governanceState = approveTreasuryProposal(governanceState, { proposalId, approver: $("approverSelect").value, now: simulationClock });
+    renderTreasuryManager(); $("governanceStatus").textContent = "Approval recorded in the audit log."; }
+  catch (error) { $("governanceStatus").textContent = error.message; }
+});
+$("executeProposal").addEventListener("click", () => {
+  try { const proposalId = selectedProposalId(); if (!governanceState || !proposalId) throw new Error("Select a proposal first.");
+    governanceState = executeTreasuryProposal(governanceState, { proposalId, now: simulationClock }); treasuryManager = governanceState.treasury;
+    renderTreasuryManager(); $("governanceStatus").textContent = "Proposal executed. Treasury balances updated."; }
+  catch (error) { $("governanceStatus").textContent = error.message; }
+});
+$("cancelProposal").addEventListener("click", () => {
+  try { const proposalId = selectedProposalId(); if (!governanceState || !proposalId) throw new Error("Select a proposal first.");
+    governanceState = cancelTreasuryProposal(governanceState, { proposalId, actor: $("approverSelect").value, now: simulationClock });
+    renderTreasuryManager(); $("governanceStatus").textContent = "Proposal cancelled. Reserved funds released."; }
+  catch (error) { $("governanceStatus").textContent = error.message; }
+});
+$("advanceClock").addEventListener("click", () => { simulationClock += 72 * 60 * 60 * 1000; $("governanceStatus").textContent = "Simulation clock advanced 72 hours. Sandbox only; no real-world waiting occurred."; });
 $("tournament").addEventListener("click", () => {
   try {
     const result = runTrapTournament({
