@@ -9,7 +9,7 @@ import "./style.css";
 
 const app = document.querySelector("#app");
 app.innerHTML = `
-  <header><div class="eyebrow">OFFLINE MARKET LAB · V1.2.0</div><h1>SNIPER <span>TRAP</span> LAB</h1><p>Virtual sniper competition, defensive policy design and measurable false-positive analysis.</p></header>
+  <header><div class="eyebrow">OFFLINE MARKET LAB · V1.3.0</div><h1>SNIPER <span>TRAP</span> LAB</h1><p>Virtual sniper competition, defensive policy design and measurable false-positive analysis.</p></header>
   <main>
     <section class="panel controls">
       <h2>Experiment setup</h2>
