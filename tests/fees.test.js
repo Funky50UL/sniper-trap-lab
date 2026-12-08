@@ -38,7 +38,7 @@ test("treasury balance equals collected visible and hidden fees with a cumulativ
   const result = runSimulation({ seed: 42, botCount: 160, feeBps: 30, hiddenFeeBps: 50 });
   const { treasury } = result;
   assert.ok(treasury.balance > 0);
-  assert.equal(treasury.balance, treasury.visibleFees + treasury.hiddenFees);
+  assert.ok(Math.abs(treasury.balance - treasury.visibleFees - treasury.hiddenFees) < 1e-9);
   assert.equal(treasury.ledger.length, result.executed);
   const ledgerTotal = treasury.ledger.reduce((sum, entry) => sum + entry.totalFee, 0);
   assert.ok(Math.abs(ledgerTotal - treasury.balance) < 1e-9);
