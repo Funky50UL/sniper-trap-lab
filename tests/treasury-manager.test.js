@@ -4,7 +4,7 @@ import { createTreasuryManager, transferTreasuryFunds } from "../src/engine/trea
 
 test("manager starts with supplied balances and calculates total", () => {
   const manager = createTreasuryManager({ liquidity: 40, developers: 20, burn: 20, reserve: 20, stakingRewards: 0 });
-  assert.deepEqual(manager.balances, { liquidity: 40, developers: 20, burn: 20, reserve: 20 });
+  assert.deepEqual(manager.balances, { liquidity: 40, developers: 20, burn: 20, reserve: 20, stakingRewards: 0 });
   assert.equal(manager.total, 100);
   assert.deepEqual(manager.ledger, []);
 });
@@ -16,7 +16,7 @@ test("transfer moves funds and records resulting balances", () => {
   assert.equal(next.total, 100);
   assert.equal(next.ledger.length, 1);
   assert.deepEqual(next.ledger[0].balancesAfter, next.balances);
-  assert.deepEqual(start.balances, { liquidity: 40, developers: 20, burn: 20, reserve: 20 });
+  assert.deepEqual(start.balances, { liquidity: 40, developers: 20, burn: 20, reserve: 20, stakingRewards: 0 });
 });
 
 test("multiple transfers preserve treasury total and append ordered entries", () => {
