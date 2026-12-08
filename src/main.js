@@ -1,5 +1,5 @@
 import { runSimulation } from "./engine/simulator.js";
-import { createTreasuryGovernance, GOVERNANCE_MODES, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal } from "./engine/treasury-governance.js";
+import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal } from "./engine/treasury-governance.js";
 import { runTrapTournament } from "./traps/trap-engine.js";
 import "./style.css";
 
@@ -55,7 +55,7 @@ app.innerHTML = `
       <p id="transferStatus" class="hint" aria-live="polite">Run a simulation to initialize the treasury manager.</p>
       <div class="governance-panel">
       <h3>Governance controls</h3>
-      <p class="hint">Choose the approval policy. Disabled mode executes large transfers immediately; enabled modes require the selected quorum and timelock.</p>
+      <p class="hint">Choose the approval policy. Settings are applied when you run the next simulation. Disabled mode executes large transfers immediately; enabled modes require the selected quorum and timelock.</p>
       <label>Multi-signature mode<select id="governanceMode"><option value="off">Disabled</option><option value="2of3" selected>2 of 3 guardians</option><option value="3of5">3 of 5 guardians</option><option value="4of5">4 of 5 guardians</option></select></label>
       <label>Large transfer threshold (% of treasury)<input id="largeTransferPercent" type="number" min="0.1" max="100" step="0.1" value="10"></label>
       <label>Timelock delay (hours)<input id="timelockHours" type="number" min="0" max="8760" step="1" value="72"></label>
@@ -111,6 +111,7 @@ function renderGovernance() {
   $("proposalLedger").innerHTML = proposals.slice().reverse().map(p => '<tr><td>' + p.id + '</td><td>' + bucketLabels[p.from] + ' → ' + bucketLabels[p.to] + '</td><td>' + fmt(p.amount) + '</td><td>' + p.proposer + '</td><td>' + p.approvals.length + '/' + required + '</td><td>' + p.status + '</td><td>' + (p.large && p.status === "pending" ? new Date(p.executeAfter).toLocaleString() : "Immediate") + '</td></tr>').join("") || '<tr><td colspan="7">No proposals.</td></tr>';
   const guardians = governanceState.config.approvers;
   $("approverSelect").innerHTML = guardians.map(id => '<option value="' + id + '">' + id.replace("guardian-", "Guardian ") + '</option>').join("");
+  $("transferProposer").innerHTML = '<option value="treasurer">Treasurer</option>' + guardians.map(id => '<option value="' + id + '">' + id.replace("guardian-", "Guardian ") + '</option>').join("");
   $("approveProposal").disabled = required === 0;
   $("cancelProposal").disabled = required === 0;
   $("governanceStatus").textContent = "Mode: " + governanceState.config.mode + " · quorum: " + required + "/" + guardians.length + " · threshold: " + governanceState.config.largeTransferPercent + "% · delay: " + (governanceState.config.delayMs / 3600000) + "h.";
