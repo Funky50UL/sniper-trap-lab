@@ -2,6 +2,7 @@ import { runSimulation } from "./engine/simulator.js";
 import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal } from "./engine/treasury-governance.js";
 import { runTrapTournament } from "./traps/trap-engine.js";
 import { createLiquidityAccess, authorizeLiquidityAction } from "./engine/liquidity-access.js";
+import { createTokenBurnPolicy, submitTokenBurn } from "./engine/token-burn.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
@@ -77,6 +78,19 @@ app.innerHTML = `
         <h4>Liquidity access audit</h4>
         <div class="table-wrap"><table><thead><tr><th>Action</th><th>Wallet</th><th>Result</th><th>Reason</th></tr></thead><tbody id="liquidityAccessAudit"><tr><td colspan="4">No access checks yet.</td></tr></tbody></table></div>
       </div>
+      <div class="governance-panel">
+        <h3>Token burn access</h3>
+        <p class="hint">Independent burn policy. In team-only mode, only wallets in the shared team allowlist may burn their simulated token holdings. Off disables burning. Supply here tracks the virtual bot holdings represented in this simulation.</p>
+        <label>Burn access mode<select id="burnAccessMode"><option value="off" selected>Off — burning disabled</option><option value="team-only">Team only — allowlisted wallets</option></select></label>
+        <label>Burning wallet<input id="burnWallet" type="text" placeholder="Use a simulated bot wallet ID, e.g. bot-1"></label>
+        <label>Token<select id="burnToken"><option value="TOKEN-1">TOKEN-1</option></select></label>
+        <label>Burn amount<input id="burnAmount" type="number" min="0.00000001" step="any" placeholder="Amount to burn"></label>
+        <button id="submitBurn" class="secondary">Submit simulated burn</button>
+        <p id="burnStatus" class="hint" aria-live="polite">Run a market simulation to initialize token balances.</p>
+        <div class="metrics"><div><small>Tracked token supply</small><strong id="burnSupply">—</strong></div><div><small>Cumulative burned</small><strong id="burnedTotal">—</strong></div></div>
+        <h4>Token burn audit</h4>
+        <div class="table-wrap"><table><thead><tr><th>Wallet</th><th>Token</th><th>Amount</th><th>Result</th><th>Time</th></tr></thead><tbody id="burnAudit"><tr><td colspan="5">No burn attempts yet.</td></tr></tbody></table></div>
+      </div>
       <h3>Proposal & audit ledger</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Transfer</th><th>Amount</th><th>Proposer</th><th>Approvals</th><th>Status</th><th>Unlock</th></tr></thead><tbody id="proposalLedger"><tr><td colspan="7">No proposals.</td></tr></tbody></table></div>
       <h3>Governance audit log</h3><div class="table-wrap"><table><thead><tr><th>Proposal</th><th>Action</th><th>Actor</th><th>Time</th><th>Status</th></tr></thead><tbody id="governanceAudit"><tr><td colspan="5">No governance actions.</td></tr></tbody></table></div>
       <h3>Transfer history</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>From</th><th>To</th><th>Amount</th><th>Total after</th></tr></thead><tbody id="transferLedger"><tr><td colspan="5">No transfers yet.</td></tr></tbody></table></div>
@@ -107,6 +121,7 @@ const pct = value => `${value.toFixed(1)}%`;
 let treasuryManager = null;
 let governanceState = null;
 let liquidityAccessState = null;
+let tokenBurnState = null;
 let simulationClock = Date.now();
 const bucketLabels = { liquidity: "Liquidity", developers: "Developers", burn: "Burn", reserve: "Reserve" };
 function renderTreasuryManager() {
@@ -121,6 +136,15 @@ function renderLiquidityAccessAudit() {
   $("liquidityAccessAudit").innerHTML = liquidityAccessState.auditLog.slice().reverse().map(entry =>
     '<tr><td>' + entry.action + '</td><td>' + entry.wallet + '</td><td class="' + (entry.allowed ? "positive" : "negative") + '">' + (entry.allowed ? "Allowed" : "Blocked") + '</td><td>' + entry.reason + '</td></tr>'
   ).join("") || '<tr><td colspan="4">No access checks yet.</td></tr>';
+}
+function renderTokenBurn() {
+  if (!tokenBurnState) return;
+  const tokenId = $("burnToken").value;
+  $("burnSupply").textContent = fmt(tokenBurnState.totalSupply[tokenId] ?? 0);
+  $("burnedTotal").textContent = fmt(tokenBurnState.burnedAmount[tokenId] ?? 0);
+  $("burnAudit").innerHTML = tokenBurnState.auditLog.slice().reverse().map(entry =>
+    '<tr><td>' + entry.wallet + '</td><td>' + entry.tokenId + '</td><td>' + fmt(entry.amount) + '</td><td class="' + (entry.allowed ? "positive" : "negative") + '">' + (entry.allowed ? "Burned" : "Blocked") + '</td><td>' + new Date(entry.at).toLocaleString() + '</td></tr>'
+  ).join("") || '<tr><td colspan="5">No burn attempts yet.</td></tr>';
 }
 function renderGovernance() {
   if (!governanceState) return;
@@ -160,6 +184,16 @@ $("run").addEventListener("click", () => {
     });
     $("liquidityAccessStatus").textContent = "Policy initialized: " + liquidityAccessState.config.mode + " · " + liquidityAccessState.config.teamWallets.length + " team wallet(s).";
     renderLiquidityAccessAudit();
+    const simulatedBalances = Object.fromEntries(result.bots.map(bot => [bot.id, bot.holdings]));
+    tokenBurnState = createTokenBurnPolicy({
+      mode: $("burnAccessMode").value,
+      teamWallets: $("teamWallets").value.split(/\r?\n/).map(wallet => wallet.trim()).filter(Boolean),
+      balances: simulatedBalances
+    });
+    const tokenIds = [...new Set(Object.values(simulatedBalances).flatMap(tokens => Object.keys(tokens)))].sort();
+    $("burnToken").innerHTML = tokenIds.map(tokenId => '<option value="' + tokenId + '">' + tokenId + '</option>').join("") || '<option value="">No held tokens</option>';
+    renderTokenBurn();
+    $("burnStatus").textContent = "Burn policy initialized: " + tokenBurnState.config.mode + ". Shared team allowlist contains " + tokenBurnState.config.teamWallets.length + " wallet(s).";
     treasuryManager = governanceState.treasury;
     simulationClock = Date.now();
     $("transferStatus").textContent = "Treasury initialized. Transfers are virtual and recorded in the ledger.";
@@ -227,6 +261,23 @@ $("checkLiquidityAccess").addEventListener("click", () => {
     renderLiquidityAccessAudit();
   } catch (error) {
     $("liquidityAccessStatus").textContent = error.message;
+  }
+});
+$("burnToken").addEventListener("change", renderTokenBurn);
+$("submitBurn").addEventListener("click", () => {
+  try {
+    if (!tokenBurnState) throw new Error("Run a market simulation first.");
+    const result = submitTokenBurn(tokenBurnState, {
+      wallet: $("burnWallet").value,
+      tokenId: $("burnToken").value,
+      amount: Number($("burnAmount").value),
+      now: simulationClock
+    });
+    tokenBurnState = result.state;
+    $("burnStatus").textContent = (result.allowed ? "BURN ACCEPTED — " : "BURN BLOCKED — ") + result.reason;
+    renderTokenBurn();
+  } catch (error) {
+    $("burnStatus").textContent = error.message;
   }
 });
 function selectedProposalId() { const value = Number($("proposalSelect").value); return Number.isInteger(value) && value > 0 ? value : null; }
