@@ -21,7 +21,7 @@ export function previewStakingReward(stakingState, rewardsState, { wallet, token
     .reduce((sum, position) => {
       const end = position.closedAt === null ? now : Math.min(now, position.closedAt);
       const elapsed = Math.max(0, end - position.startedAt);
-      const accrued = position.principal * (rewardsState.aprBps / 10000) * (elapsed / YEAR_MS);
+      const accrued = position.principal * ((position.aprBps ?? rewardsState.aprBps) / 10000) * (elapsed / YEAR_MS);
       return sum + Math.max(0, accrued - position.claimedReward);
     }, 0);
   return { accrued: reward, reserve: rewardsState.reserveByToken[tokenId.trim()] ?? 0 };
@@ -40,7 +40,7 @@ export function claimStakingRewards(stakingState, rewardsState, { wallet, tokenI
   const positions = stakingState.positions.map(position => {
     if (position.wallet !== actor || position.tokenId !== token) return position;
     const end = position.closedAt === null ? now : Math.min(now, position.closedAt);
-    const accrued = position.principal * (rewardsState.aprBps / 10000) * (Math.max(0, end - position.startedAt) / YEAR_MS);
+    const accrued = position.principal * ((position.aprBps ?? rewardsState.aprBps) / 10000) * (Math.max(0, end - position.startedAt) / YEAR_MS);
     return { ...position, claimedReward: Math.max(position.claimedReward, accrued) };
   });
   const nextStaking = {
