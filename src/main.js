@@ -11,7 +11,8 @@ app.innerHTML = `
       <label>Virtual tokens <output id="tokenOut">5</output><input id="tokens" type="range" min="1" max="5" value="5"></label>
       <label>Virtual bots <output id="botOut">500</output><input id="bots" type="range" min="10" max="5000" step="10" value="500"></label>
       <label>Initial quote liquidity<input id="liquidity" type="number" min="10" max="100000" value="1000"></label>
-      <label>AMM fee (basis points)<input id="fee" type="number" min="0" max="999" value="30"></label>
+      <label>Visible AMM fee (basis points)<input id="fee" type="number" min="0" max="999" value="30"></label>
+      <label>Hidden fee (basis points)<input id="hiddenFee" type="number" min="0" max="999" value="50"></label>
       <label>Random seed<input id="seed" type="number" value="42"></label>
       <button id="run">Run market simulation</button>
       <h2 class="policy-title">Trap policy lab</h2>
@@ -29,7 +30,7 @@ app.innerHTML = `
         <div><small>Profitable bots</small><strong id="winners">—</strong></div>
         <div><small>Detection score</small><strong id="score">—</strong></div>
       </div>
-      <div class="submetrics"><span>Buy trades: <b id="buys">—</b></span><span>Sell trades: <b id="sells">—</b></span><span>Fees (quote eq.): <b id="fees">—</b></span></div>
+      <div class="submetrics"><span>Buy trades: <b id="buys">—</b></span><span>Sell trades: <b id="sells">—</b></span><span>Visible fees: <b id="visibleFees">—</b></span><span>Hidden fees: <b id="hiddenFees">—</b></span><span>Total fees: <b id="fees">—</b></span></div>
       <h3>Market states</h3><div id="markets" class="market-list"></div>
       <h3>Detection signals</h3><ul id="signals"><li>Run an experiment to begin.</li></ul>
       <h3>Top and bottom bot PnL</h3><div class="table-wrap"><table><thead><tr><th>Bot</th><th>Strategy</th><th>Equity</th><th>PnL</th><th>PnL %</th></tr></thead><tbody id="portfolios"></tbody></table></div>
@@ -44,7 +45,7 @@ app.innerHTML = `
       </div>
       <h3>Scenario comparison</h3><div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Attempts</th><th>Blocked</th><th>Sniper blocked</th><th>Organic false positives</th></tr></thead><tbody id="scenarios"><tr><td colspan="5">Run the trap tournament.</td></tr></tbody></table></div>
       <h3>Block reasons</h3><ul id="reasons"><li>No tournament results yet.</li></ul>
-      <h3>Recent virtual executions</h3><div class="table-wrap"><table><thead><tr><th>Side</th><th>Wallet</th><th>Token</th><th>Delay</th><th>Input</th><th>Output</th></tr></thead><tbody id="events"></tbody></table></div>
+      <h3>Recent virtual executions</h3><div class="table-wrap"><table><thead><tr><th>Side</th><th>Wallet</th><th>Token</th><th>Delay</th><th>Input</th><th>Output</th><th>Visible fee</th><th>Hidden fee</th></tr></thead><tbody id="events"></tbody></table></div>
     </section>
   </main>
   <footer>Simulation only. No wallet connections, network calls, signing or live transactions.</footer>
@@ -62,7 +63,7 @@ $("run").addEventListener("click", () => {
   try {
     const result = runSimulation({
       tokenCount: Number($("tokens").value), botCount: Number($("bots").value),
-      initialLiquidity: Number($("liquidity").value), feeBps: Number($("fee").value),
+      initialLiquidity: Number($("liquidity").value), feeBps: Number($("fee").value), hiddenFeeBps: Number($("hiddenFee").value),
       seed: Number($("seed").value)
     });
     $("executed").textContent = result.executed.toLocaleString();
@@ -72,12 +73,14 @@ $("run").addEventListener("click", () => {
     $("buys").textContent = result.summary.buyCount;
     $("sells").textContent = result.summary.sellCount;
     $("fees").textContent = fmt(result.summary.feesQuoteEquivalent);
+    $("visibleFees").textContent = fmt(result.summary.visibleFeesQuoteEquivalent);
+    $("hiddenFees").textContent = fmt(result.summary.hiddenFeesQuoteEquivalent);
     $("markets").innerHTML = result.markets.map(m => `<div class="market"><b>${m.tokenId}</b><span>Start: ${m.initialPrice.toFixed(6)}</span><span>Final: ${m.spotPrice.toFixed(6)}</span><span>Quote reserve: ${fmt(m.quoteReserve)}</span></div>`).join("");
     $("signals").innerHTML = result.detection.signals.length ? result.detection.signals.map(s => `<li>${s}</li>`).join("") : "<li>No high-intensity signals detected.</li>";
     const ranked = [...result.bots].sort((a,b) => b.pnl - a.pnl);
     const selected = [...ranked.slice(0, 8), ...ranked.slice(-5).reverse()];
     $("portfolios").innerHTML = selected.map(b => `<tr><td>${b.id}</td><td>${b.type}</td><td>${fmt(b.equity)}</td><td class="${b.pnl >= 0 ? "positive" : "negative"}">${fmt(b.pnl)}</td><td>${b.pnlPct.toFixed(2)}%</td></tr>`).join("");
-    $("events").innerHTML = result.events.slice(-30).reverse().map(e => `<tr><td>${e.side.toUpperCase()}</td><td>${e.walletId}</td><td>${e.tokenId}</td><td>${e.delayMs} ms</td><td>${fmt(e.amountIn)}</td><td>${fmt(e.amountOut)}</td></tr>`).join("");
+    $("events").innerHTML = result.events.slice(-30).reverse().map(e => `<tr><td>${e.side.toUpperCase()}</td><td>${e.walletId}</td><td>${e.tokenId}</td><td>${e.delayMs} ms</td><td>${fmt(e.amountIn)}</td><td>${fmt(e.amountOut)}</td><td>${fmt(e.fee)}</td><td>${fmt(e.hiddenFee)} (${fmt(e.hiddenFeeQuoteEquivalent)} quote)</td></tr>`).join("");
   } catch (error) { alert(error.message); }
 });
 
