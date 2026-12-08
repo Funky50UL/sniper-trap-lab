@@ -107,7 +107,6 @@ const pct = value => `${value.toFixed(1)}%`;
 let treasuryManager = null;
 let governanceState = null;
 let liquidityAccessState = null;
-let liquidityAccessState = null;
 let simulationClock = Date.now();
 const bucketLabels = { liquidity: "Liquidity", developers: "Developers", burn: "Burn", reserve: "Reserve" };
 function renderTreasuryManager() {
