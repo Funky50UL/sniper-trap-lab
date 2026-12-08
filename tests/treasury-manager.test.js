@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createTreasuryManager, transferTreasuryFunds } from "../src/engine/treasury-manager.js";
 
 test("manager starts with supplied balances and calculates total", () => {
-  const manager = createTreasuryManager({ liquidity: 40, developers: 20, burn: 20, reserve: 20 });
+  const manager = createTreasuryManager({ liquidity: 40, developers: 20, burn: 20, reserve: 20, stakingRewards: 0 });
   assert.deepEqual(manager.balances, { liquidity: 40, developers: 20, burn: 20, reserve: 20 });
   assert.equal(manager.total, 100);
   assert.deepEqual(manager.ledger, []);
@@ -12,7 +12,7 @@ test("manager starts with supplied balances and calculates total", () => {
 test("transfer moves funds and records resulting balances", () => {
   const start = createTreasuryManager({ liquidity: 40, developers: 20, burn: 20, reserve: 20 });
   const next = transferTreasuryFunds(start, { from: "reserve", to: "liquidity", amount: 7.5 });
-  assert.deepEqual(next.balances, { liquidity: 47.5, developers: 20, burn: 20, reserve: 12.5 });
+  assert.deepEqual(next.balances, { liquidity: 47.5, developers: 20, burn: 20, reserve: 12.5, stakingRewards: 0 });
   assert.equal(next.total, 100);
   assert.equal(next.ledger.length, 1);
   assert.deepEqual(next.ledger[0].balancesAfter, next.balances);
