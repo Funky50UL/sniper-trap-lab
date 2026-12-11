@@ -1,141 +1,141 @@
 import { runSimulation } from "./engine/simulator.js";
-import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryПредложение, executeTreasuryПредложение, cancelTreasuryПредложение, recordStakingRewardPayout } from "./engine/treasury-governance.js";
-import { runTrapКудаurnament } from "./traps/trap-engine.js";
-import { createЛиквидностьAccess, authorizeЛиквидностьAction } from "./engine/liquidity-access.js";
-import { createКудаkenСжиганиеPolicy, submitКудаkenСжигание } from "./engine/token-burn.js";
+import { createTreasuryGovernance, submitGovernedTransfer, approveTreasuryProposal, executeTreasuryProposal, cancelTreasuryProposal, recordStakingRewardPayout } from "./engine/treasury-governance.js";
+import { runTrapTournament } from "./traps/trap-engine.js";
+import { createLiquidityAccess, authorizeLiquidityAction } from "./engine/liquidity-access.js";
+import { createTokenBurnPolicy, submitTokenBurn } from "./engine/token-burn.js";
 import { createStakingAccess, setStakingPeriod, submitStake, withdrawStake, earlyExitStake, getStakingVipStatus } from "./engine/staking-access.js";
 import { createStakingRewards, previewStakingReward, claimStakingRewards } from "./engine/staking-rewards.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
 app.innerHTML = `
-  <header><div class="eyebrow">ОФЛАЙН-ЛАБОРАТОРИЯ РЫНКА · V1.3.0</div><h1>SNIPER <span>TRAP</span> LAB</h1><p>Симуляция снайпер-ботов, настройка защитных правил и анализ ложных блокировок.</p></header>
+  <header><div class="eyebrow">OFFLINE MARKET LAB · V1.3.0</div><h1>SNIPER <span>TRAP</span> LAB</h1><p>Virtual sniper competition, defensive policy design and measurable false-positive analysis.</p></header>
   <main>
     <section class="panel controls">
-      <h2>Настройка эксперимента</h2>
-      <label>Виртуальные токены <output id="tokenOut">5</output><input id="tokens" type="range" min="1" max="5" value="5"></label>
-      <label>Виртуальные боты <output id="botOut">500</output><input id="bots" type="range" min="10" max="5000" step="10" value="500"></label>
-      <label>Начальная ликвидность (базовый актив)<input id="liquidity" type="number" min="10" max="100000" value="1000"></label>
-      <label>Открытая комиссия AMM (б.п.)<input id="fee" type="number" min="0" max="999" value="30"></label>
-      <label>Скрытая комиссия (б.п.)<input id="hiddenFee" type="number" min="0" max="999" value="50"></label>
-      <label>Начальное значение генератора<input id="seed" type="number" value="42"></label>
-      <h2 class="policy-title">Распределение казначейства (%)</h2>
-      <p class="hint allocation-hint">Сумма всех четырёх долей должна составлять 100%.</p>
-      <label>Ликвидность<input id="allocЛиквидность" type="number" min="0" max="100" step="0.1" value="40"></label>
-      <label>Разработчики<input id="allocРазработчики" type="number" min="0" max="100" step="0.1" value="20"></label>
-      <label>Сжигание<input id="allocСжигание" type="number" min="0" max="100" step="0.1" value="20"></label>
-      <label>Резерв<input id="allocРезерв" type="number" min="0" max="100" step="0.1" value="20"></label>
-      <div class="allocation-total">Всего распределено: <strong id="allocationКудаtal">100%</strong></div>
-      <button id="run">Запустить симуляцию рынка</button>
-      <h2 class="policy-title">Лаборатория защитных правил</h2>
-      <label>Защита запуска (мс)<output id="guardOut">250</output><input id="guard" type="range" min="0" max="3000" step="50" value="250"></label>
-      <label>Максимум покупок на один кошелёк<input id="ownerLimit" type="number" min="1" max="20" value="2"></label>
-      <label>Пауза между действиями (мс)<output id="cooldownOut">350</output><input id="cooldown" type="range" min="0" max="3000" step="50" value="350"></label>
-      <label>Максимальный размер покупки (в базовом активе)<input id="maxSize" type="number" min="0.1" max="100" step="0.1" value="5"></label>
-      <button id="tournament" class="secondary">Запустить турнир защитных стратегий</button>
+      <h2>Experiment setup</h2>
+      <label>Virtual tokens <output id="tokenOut">5</output><input id="tokens" type="range" min="1" max="5" value="5"></label>
+      <label>Virtual bots <output id="botOut">500</output><input id="bots" type="range" min="10" max="5000" step="10" value="500"></label>
+      <label>Initial quote liquidity<input id="liquidity" type="number" min="10" max="100000" value="1000"></label>
+      <label>Visible AMM fee (basis points)<input id="fee" type="number" min="0" max="999" value="30"></label>
+      <label>Hidden fee (basis points)<input id="hiddenFee" type="number" min="0" max="999" value="50"></label>
+      <label>Random seed<input id="seed" type="number" value="42"></label>
+      <h2 class="policy-title">Treasury allocation (%)</h2>
+      <p class="hint allocation-hint">All four shares must total 100%.</p>
+      <label>Liquidity<input id="allocLiquidity" type="number" min="0" max="100" step="0.1" value="40"></label>
+      <label>Developers<input id="allocDevelopers" type="number" min="0" max="100" step="0.1" value="20"></label>
+      <label>Burn<input id="allocBurn" type="number" min="0" max="100" step="0.1" value="20"></label>
+      <label>Reserve<input id="allocReserve" type="number" min="0" max="100" step="0.1" value="20"></label>
+      <div class="allocation-total">Allocation total: <strong id="allocationTotal">100%</strong></div>
+      <button id="run">Run market simulation</button>
+      <h2 class="policy-title">Trap policy lab</h2>
+      <label>Launch guard (ms)<output id="guardOut">250</output><input id="guard" type="range" min="0" max="3000" step="50" value="250"></label>
+      <label>Maximum buys per owner<input id="ownerLimit" type="number" min="1" max="20" value="2"></label>
+      <label>Cooldown (ms)<output id="cooldownOut">350</output><input id="cooldown" type="range" min="0" max="3000" step="50" value="350"></label>
+      <label>Maximum buy size (quote)<input id="maxSize" type="number" min="0.1" max="100" step="0.1" value="5"></label>
+      <button id="tournament" class="secondary">Run trap tournament</button>
     </section>
     <section class="panel results">
-      <div class="section-head"><h2>Симуляция рынка</h2><span class="pill">СИМУЛЯЦИЯ</span></div>
+      <div class="section-head"><h2>Market simulation</h2><span class="pill">SIMULATED</span></div>
       <div class="metrics">
-        <div><small>Исполнено сделок</small><strong id="executed">—</strong></div>
-        <div><small>Чистый PnL</small><strong id="pnl">—</strong></div>
-        <div><small>Боты в плюсе</small><strong id="winners">—</strong></div>
-        <div><small>Оценка обнаружения</small><strong id="score">—</strong></div>
+        <div><small>Executed trades</small><strong id="executed">—</strong></div>
+        <div><small>Net PnL</small><strong id="pnl">—</strong></div>
+        <div><small>Profitable bots</small><strong id="winners">—</strong></div>
+        <div><small>Detection score</small><strong id="score">—</strong></div>
       </div>
-      <div class="submetrics"><span>Покупки: <b id="buys">—</b></span><span>Продажи: <b id="sells">—</b></span><span>Открытые комиссии: <b id="visibleFees">—</b></span><span>Скрытые комиссии: <b id="hiddenFees">—</b></span><span>Всего комиссий: <b id="fees">—</b></span></div>
+      <div class="submetrics"><span>Buy trades: <b id="buys">—</b></span><span>Sell trades: <b id="sells">—</b></span><span>Visible fees: <b id="visibleFees">—</b></span><span>Hidden fees: <b id="hiddenFees">—</b></span><span>Total fees: <b id="fees">—</b></span></div>
       <div class="divider"></div>
-      <div class="section-head"><h2>Казначейство комиссий проекта</h2><span class="pill">СИМУЛЯЦИЯ VAULT</span></div>
-      <div class="metrics treasury-metrics"><div><small>Баланс казначейства</small><strong id="treasuryBalance">—</strong></div><div><small>Доход от открытых комиссий</small><strong id="treasuryVisible">—</strong></div><div><small>Доход от скрытых комиссий</small><strong id="treasuryHidden">—</strong></div><div><small>Не распределено</small><strong id="treasuryНе распределено">—</strong></div></div>
-      <h3>Баланс распределённых средств</h3><div class="metrics allocation-metrics"><div><small>Ликвидность</small><strong id="bucketЛиквидность">—</strong></div><div><small>Разработчики</small><strong id="bucketРазработчики">—</strong></div><div><small>Сжиганиеed</small><strong id="bucketСжигание">—</strong></div><div><small>Резерв</small><strong id="bucketРезерв">—</strong></div><div><small>Награды стейкинга</small><strong id="bucketStakingRewards">—</strong></div></div>
-      <h3>Ручное управление казначейством</h3>
-      <p class="hint">Перемещайте виртуальные средства между счетами. Общая сумма казначейства сохраняется; списание сверх баланса источника невозможно.</p>
+      <div class="section-head"><h2>Project fee treasury</h2><span class="pill">SIMULATED VAULT</span></div>
+      <div class="metrics treasury-metrics"><div><small>Treasury balance</small><strong id="treasuryBalance">—</strong></div><div><small>Visible fee income</small><strong id="treasuryVisible">—</strong></div><div><small>Hidden fee income</small><strong id="treasuryHidden">—</strong></div><div><small>Unallocated</small><strong id="treasuryUnallocated">—</strong></div></div>
+      <h3>Allocation balances</h3><div class="metrics allocation-metrics"><div><small>Liquidity</small><strong id="bucketLiquidity">—</strong></div><div><small>Developers</small><strong id="bucketDevelopers">—</strong></div><div><small>Burned</small><strong id="bucketBurn">—</strong></div><div><small>Reserve</small><strong id="bucketReserve">—</strong></div><div><small>Staking rewards</small><strong id="bucketStakingRewards">—</strong></div></div>
+      <h3>Manual treasury manager</h3>
+      <p class="hint">Move virtual funds between buckets. Transfers preserve total treasury value and cannot overdraw a source.</p>
       <div class="treasury-transfer">
-        <label>Откуда<select id="transferОткуда"><option value="liquidity">Ликвидность</option><option value="developers">Разработчики</option><option value="burn">Сжигание</option><option value="reserve">Резерв</option></select></label>
-        <label>Куда<select id="transferКуда"><option value="reserve">Резерв</option><option value="liquidity">Ликвидность</option><option value="developers">Разработчики</option><option value="burn">Сжигание</option><option value="stakingRewards">Награды стейкинга</option></select></label>
-        <label>Reward token (when funding staking rewards)<select id="stakingFundingКудаken"><option value="">Run simulation first</option></select></label>
-        <label>Сумма<input id="transferСумма" type="number" min="0.0001" step="any" placeholder="0.00"></label>
-        <label>Роль инициатора<select id="transferProposer"><option value="treasurer">Казначей</option><option value="guardian-1">Страж 1</option><option value="guardian-2">Страж 2</option><option value="guardian-3">Страж 3</option></select></label>
-        <button id="transferFunds" class="secondary">Запросить перевод</button>
+        <label>From<select id="transferFrom"><option value="liquidity">Liquidity</option><option value="developers">Developers</option><option value="burn">Burn</option><option value="reserve">Reserve</option></select></label>
+        <label>To<select id="transferTo"><option value="reserve">Reserve</option><option value="liquidity">Liquidity</option><option value="developers">Developers</option><option value="burn">Burn</option><option value="stakingRewards">Staking rewards</option></select></label>
+        <label>Reward token (when funding staking rewards)<select id="stakingFundingToken"><option value="">Run simulation first</option></select></label>
+        <label>Amount<input id="transferAmount" type="number" min="0.0001" step="any" placeholder="0.00"></label>
+        <label>Requesting role<select id="transferProposer"><option value="treasurer">Treasurer</option><option value="guardian-1">Guardian 1</option><option value="guardian-2">Guardian 2</option><option value="guardian-3">Guardian 3</option></select></label>
+        <button id="transferFunds" class="secondary">Request transfer</button>
       </div>
       <p id="transferStatus" class="hint" aria-live="polite">Run a simulation to initialize the treasury manager.</p>
       <div class="governance-panel">
-      <h3>Управление казначейством</h3>
-      <p class="hint">Choose the approval policy. Settings are applied when you run the next simulation. Отключён mode executes large transfers immediately; enabled modes require the selected quorum and timelock.</p>
-      <label>Режим мультиподписи<select id="governanceMode"><option value="off">Отключён</option><option value="2of3" selected>2 из 3 стражей</option><option value="3of5">3 из 5 стражей</option><option value="4of5">4 из 5 стражей</option></select></label>
-      <label>Порог крупного перевода (% казначейства)<input id="largeTransferPercent" type="number" min="0.1" max="100" step="0.1" value="10"></label>
-      <label>Задержка блокировки (часы)<input id="timelockHours" type="number" min="0" max="8760" step="1" value="72"></label>
-      <label>Предложение<select id="proposalSelect"><option value="">Нет предложений</option></select></label>
-      <label>Подтверждающий страж<select id="approverSelect"></select></label>
-      <div class="governance-actions"><button id="approveПредложение" class="secondary">Подтвердить</button><button id="executeПредложение" class="secondary">Исполнить, если готово</button><button id="cancelПредложение" class="danger">Отменить</button><button id="advanceClock" class="secondary">Advance clock +72h</button></div>
-      <p id="governanceStatus" class="hint" aria-live="polite">Управление казначейством initialize after simulation.</p>
+      <h3>Governance controls</h3>
+      <p class="hint">Choose the approval policy. Settings are applied when you run the next simulation. Disabled mode executes large transfers immediately; enabled modes require the selected quorum and timelock.</p>
+      <label>Multi-signature mode<select id="governanceMode"><option value="off">Disabled</option><option value="2of3" selected>2 of 3 guardians</option><option value="3of5">3 of 5 guardians</option><option value="4of5">4 of 5 guardians</option></select></label>
+      <label>Large transfer threshold (% of treasury)<input id="largeTransferPercent" type="number" min="0.1" max="100" step="0.1" value="10"></label>
+      <label>Timelock delay (hours)<input id="timelockHours" type="number" min="0" max="8760" step="1" value="72"></label>
+      <label>Proposal<select id="proposalSelect"><option value="">No proposals</option></select></label>
+      <label>Approving guardian<select id="approverSelect"></select></label>
+      <div class="governance-actions"><button id="approveProposal" class="secondary">Approve</button><button id="executeProposal" class="secondary">Execute if ready</button><button id="cancelProposal" class="danger">Cancel</button><button id="advanceClock" class="secondary">Advance clock +72h</button></div>
+      <p id="governanceStatus" class="hint" aria-live="polite">Governance controls initialize after simulation.</p>
       </div>
       <div class="governance-panel">
-        <h3>Ликвидность pool access</h3>
+        <h3>Liquidity pool access</h3>
         <p class="hint">Optional restriction. In team-only mode, only listed team wallets may create pools or add liquidity. Buying and selling remain open to everyone. Applied on the next simulation run.</p>
-        <label>Ликвидность access mode<select id="liquidityAccessMode"><option value="off" selected>Отключён — unrestricted</option><option value="team-only">Team only — pool creation and liquidity additions</option></select></label>
-        <label>Белый список кошельков команды (по одному адресу в строке)<textarea id="teamWallets" rows="4" placeholder="EQ...&#10;UQ..."></textarea></label>
-        <label>Адрес тестового кошелька<input id="accessTestWallet" type="text" placeholder="Enter a wallet address"></label>
-        <label>Тестовое действие<select id="accessTestAction"><option value="create-pool">Создать пул</option><option value="add-liquidity">Добавить ликвидность</option><option value="buy">Купить токен</option><option value="sell">Продать токен</option></select></label>
-        <button id="checkЛиквидностьAccess" class="secondary">Проверить виртуальное разрешение</button>
+        <label>Liquidity access mode<select id="liquidityAccessMode"><option value="off" selected>Disabled — unrestricted</option><option value="team-only">Team only — pool creation and liquidity additions</option></select></label>
+        <label>Team wallet allowlist (one wallet address per line)<textarea id="teamWallets" rows="4" placeholder="EQ...&#10;UQ..."></textarea></label>
+        <label>Test wallet address<input id="accessTestWallet" type="text" placeholder="Enter a wallet address"></label>
+        <label>Test action<select id="accessTestAction"><option value="create-pool">Create pool</option><option value="add-liquidity">Add liquidity</option><option value="buy">Buy token</option><option value="sell">Sell token</option></select></label>
+        <button id="checkLiquidityAccess" class="secondary">Check simulated permission</button>
         <p id="liquidityAccessStatus" class="hint" aria-live="polite">Run a simulation to initialize this policy.</p>
-        <h4>Ликвидность access audit</h4>
+        <h4>Liquidity access audit</h4>
         <div class="table-wrap"><table><thead><tr><th>Action</th><th>Wallet</th><th>Result</th><th>Reason</th></tr></thead><tbody id="liquidityAccessAudit"><tr><td colspan="4">No access checks yet.</td></tr></tbody></table></div>
       </div>
       <div class="governance-panel">
-        <h3>Кудаken burn access</h3>
+        <h3>Token burn access</h3>
         <p class="hint">Independent burn policy. In team-only mode, only wallets in the shared team allowlist may burn their simulated token holdings. Off disables burning. Supply here tracks the virtual bot holdings represented in this simulation.</p>
-        <label>Сжигание access mode<select id="burnAccessMode"><option value="off" selected>Off — burning disabled</option><option value="team-only">Team only — allowlisted wallets</option></select></label>
-        <label>Сжиганиеing wallet<input id="burnWallet" type="text" placeholder="Use a simulated bot wallet ID, e.g. bot-1"></label>
-        <label>Кудаken<select id="burnКудаken"><option value="TOKEN-1">TOKEN-1</option></select></label>
-        <label>Сжигание amount<input id="burnСумма" type="number" min="0.00000001" step="any" placeholder="Сумма to burn"></label>
-        <button id="submitСжигание" class="secondary">Выполнить виртуальное сжигание</button>
+        <label>Burn access mode<select id="burnAccessMode"><option value="off" selected>Off — burning disabled</option><option value="team-only">Team only — allowlisted wallets</option></select></label>
+        <label>Burning wallet<input id="burnWallet" type="text" placeholder="Use a simulated bot wallet ID, e.g. bot-1"></label>
+        <label>Token<select id="burnToken"><option value="TOKEN-1">TOKEN-1</option></select></label>
+        <label>Burn amount<input id="burnAmount" type="number" min="0.00000001" step="any" placeholder="Amount to burn"></label>
+        <button id="submitBurn" class="secondary">Submit simulated burn</button>
         <p id="burnStatus" class="hint" aria-live="polite">Run a market simulation to initialize token balances.</p>
-        <div class="metrics"><div><small>Учтённое предложение токена</small><strong id="burnSupply">—</strong></div><div><small>Всего сожжено</small><strong id="burnedКудаtal">—</strong></div></div>
-        <h4>Кудаken burn audit</h4>
-        <div class="table-wrap"><table><thead><tr><th>Wallet</th><th>Кудаken</th><th>Сумма</th><th>Result</th><th>Time</th></tr></thead><tbody id="burnAudit"><tr><td colspan="5">No burn attempts yet.</td></tr></tbody></table></div>
+        <div class="metrics"><div><small>Tracked token supply</small><strong id="burnSupply">—</strong></div><div><small>Cumulative burned</small><strong id="burnedTotal">—</strong></div></div>
+        <h4>Token burn audit</h4>
+        <div class="table-wrap"><table><thead><tr><th>Wallet</th><th>Token</th><th>Amount</th><th>Result</th><th>Time</th></tr></thead><tbody id="burnAudit"><tr><td colspan="5">No burn attempts yet.</td></tr></tbody></table></div>
       </div>
       <div class="governance-panel">
-        <h3>Доступ к стейкингу</h3>
+        <h3>Staking access</h3>
         <p class="hint">Team wallets control periods. Everyone may stake while open. Rewards use simple APR from a finite reserve; principal unlocks after the configured lock period. All amounts and claims are simulated.</p>
-        <label>Доступ к стейкингу mode<select id="stakingAccessMode"><option value="off" selected>Off — staking disabled</option><option value="team-only">Team controlled periods — all users may stake</option></select></label>
-        <div class="governance-actions"><button id="openStakingPeriod" class="secondary">Открыть период</button><button id="closeStakingPeriod" class="danger">Закрыть период</button></div>
+        <label>Staking access mode<select id="stakingAccessMode"><option value="off" selected>Off — staking disabled</option><option value="team-only">Team controlled periods — all users may stake</option></select></label>
+        <div class="governance-actions"><button id="openStakingPeriod" class="secondary">Open period</button><button id="closeStakingPeriod" class="danger">Close period</button></div>
         <p id="stakingPeriodStatus" class="hint" aria-live="polite">Run a market simulation to initialize staking.</p>
-        <h4>Уровни стейкинга</h4>
-        <p class="hint">APR and lock periods are fixed by tier. Early exit returns principal minus the tier penalty. VIP-статус reflects the highest active tier.</p>
+        <h4>Staking tiers</h4>
+        <p class="hint">APR and lock periods are fixed by tier. Early exit returns principal minus the tier penalty. VIP status reflects the highest active tier.</p>
         <div class="table-wrap"><table><thead><tr><th>Tier</th><th>APR</th><th>Lock</th><th>Early exit fee</th><th>VIP</th></tr></thead><tbody><tr><td>Flex</td><td>3%</td><td>None</td><td>0%</td><td>Member</td></tr><tr><td>Silver</td><td>6%</td><td>30 days</td><td>5%</td><td>Silver</td></tr><tr><td>Gold</td><td>10%</td><td>90 days</td><td>10%</td><td>Gold</td></tr><tr><td>Diamond</td><td>15%</td><td>180 days</td><td>15%</td><td>Platinum</td></tr></tbody></table></div>
-        <p class="hint">Резерв наград starts at zero. Fund it from the Treasury Резерв bucket using the governed transfer panel above.</p>
-        <label>Кошелёк управляющего команды<input id="stakingManagerWallet" type="text" placeholder="Must be in the shared team allowlist"></label>
-        <label>Кошелёк участника<input id="stakingWallet" type="text" placeholder="Simulated wallet, e.g. bot-1"></label>
-        <label>Кудаken<select id="stakingКудаken"><option value="TOKEN-1">TOKEN-1</option></select></label>
-        <label>Сумма<input id="stakingСумма" type="number" min="0.00000001" step="any" placeholder="Кудаken amount"></label>
-        <label>Уровень стейкинга<select id="stakingTier"><option value="flex">Flex — 3% APR</option><option value="silver">Silver — 6% APR</option><option value="gold">Gold — 10% APR</option><option value="diamond">Diamond — 15% APR</option></select></label>
-        <div class="governance-actions"><button id="submitStake" class="secondary">Внести в стейкинг</button><button id="withdrawStake" class="secondary">Вывести разблокированное</button><button id="earlyExitStake" class="danger">Выйти досрочно (со штрафом)</button><button id="claimStakingRewards" class="secondary">Получить награды</button></div>
-        <div class="metrics"><div><small>Кудаtal staked</small><strong id="stakingКудаtal">—</strong></div><div><small>Депозит участника</small><strong id="stakingWalletКудаtal">—</strong></div><div><small>Неполученные награды</small><strong id="stakingRewardPreview">—</strong></div><div><small>Резерв наград</small><strong id="stakingРезерв">—</strong></div><div><small>Выплачено наград</small><strong id="stakingPaid">—</strong></div><div><small>VIP-статус</small><strong id="stakingVip">Member</strong></div><div><small>Early-exit penalties</small><strong id="stakingPenalties">0</strong></div></div>
-        <h4>Журнал стейкинга</h4>
-        <div class="table-wrap"><table><thead><tr><th>Action</th><th>Wallet</th><th>Кудаken</th><th>Сумма</th><th>Penalty</th><th>Returned</th><th>Result</th><th>Reason</th></tr></thead><tbody id="stakingAudit"><tr><td colspan="8">No staking actions yet.</td></tr></tbody></table></div>
+        <p class="hint">Reward reserve starts at zero. Fund it from the Treasury Reserve bucket using the governed transfer panel above.</p>
+        <label>Team manager wallet<input id="stakingManagerWallet" type="text" placeholder="Must be in the shared team allowlist"></label>
+        <label>Participant wallet<input id="stakingWallet" type="text" placeholder="Simulated wallet, e.g. bot-1"></label>
+        <label>Token<select id="stakingToken"><option value="TOKEN-1">TOKEN-1</option></select></label>
+        <label>Amount<input id="stakingAmount" type="number" min="0.00000001" step="any" placeholder="Token amount"></label>
+        <label>Staking tier<select id="stakingTier"><option value="flex">Flex — 3% APR</option><option value="silver">Silver — 6% APR</option><option value="gold">Gold — 10% APR</option><option value="diamond">Diamond — 15% APR</option></select></label>
+        <div class="governance-actions"><button id="submitStake" class="secondary">Stake tokens</button><button id="withdrawStake" class="secondary">Withdraw unlocked</button><button id="earlyExitStake" class="danger">Exit early (penalty)</button><button id="claimStakingRewards" class="secondary">Claim rewards</button></div>
+        <div class="metrics"><div><small>Total staked</small><strong id="stakingTotal">—</strong></div><div><small>Participant stake</small><strong id="stakingWalletTotal">—</strong></div><div><small>Unclaimed rewards</small><strong id="stakingRewardPreview">—</strong></div><div><small>Reward reserve</small><strong id="stakingReserve">—</strong></div><div><small>Rewards paid</small><strong id="stakingPaid">—</strong></div><div><small>VIP status</small><strong id="stakingVip">Member</strong></div><div><small>Early-exit penalties</small><strong id="stakingPenalties">0</strong></div></div>
+        <h4>Staking audit</h4>
+        <div class="table-wrap"><table><thead><tr><th>Action</th><th>Wallet</th><th>Token</th><th>Amount</th><th>Penalty</th><th>Returned</th><th>Result</th><th>Reason</th></tr></thead><tbody id="stakingAudit"><tr><td colspan="8">No staking actions yet.</td></tr></tbody></table></div>
       </div>
-      <h3>Предложение & audit ledger</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Transfer</th><th>Сумма</th><th>Proposer</th><th>Approvals</th><th>Status</th><th>Unlock</th></tr></thead><tbody id="proposalLedger"><tr><td colspan="7">Нет предложений.</td></tr></tbody></table></div>
-      <h3>Governance audit log</h3><div class="table-wrap"><table><thead><tr><th>Предложение</th><th>Action</th><th>Actor</th><th>Time</th><th>Status</th></tr></thead><tbody id="governanceAudit"><tr><td colspan="5">No governance actions.</td></tr></tbody></table></div>
-      <h3>История переводов</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Откуда</th><th>Куда</th><th>Сумма</th><th>Кудаtal after</th></tr></thead><tbody id="transferLedger"><tr><td colspan="5">No transfers yet.</td></tr></tbody></table></div>
-      <h3>Реестр сбора комиссий</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Side</th><th>Wallet</th><th>Visible fee</th><th>Hidden fee</th><th>Кудаtal credit</th><th>Ликвидность</th><th>Разработчики</th><th>Сжигание</th><th>Резерв</th><th>Vault balance</th></tr></thead><tbody id="treasuryLedger"><tr><td colspan="11">Run a market simulation.</td></tr></tbody></table></div>
-      <h3>Состояние рынков</h3><div id="markets" class="market-list"></div>
-      <h3>Сигналы обнаружения</h3><ul id="signals"><li>Run an experiment to begin.</li></ul>
-      <h3>Кудаp and bottom bot PnL</h3><div class="table-wrap"><table><thead><tr><th>Bot</th><th>Стратегия</th><th>Капитал</th><th>PnL</th><th>PnL %</th></tr></thead><tbody id="portfolios"></tbody></table></div>
+      <h3>Proposal & audit ledger</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Transfer</th><th>Amount</th><th>Proposer</th><th>Approvals</th><th>Status</th><th>Unlock</th></tr></thead><tbody id="proposalLedger"><tr><td colspan="7">No proposals.</td></tr></tbody></table></div>
+      <h3>Governance audit log</h3><div class="table-wrap"><table><thead><tr><th>Proposal</th><th>Action</th><th>Actor</th><th>Time</th><th>Status</th></tr></thead><tbody id="governanceAudit"><tr><td colspan="5">No governance actions.</td></tr></tbody></table></div>
+      <h3>Transfer history</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>From</th><th>To</th><th>Amount</th><th>Total after</th></tr></thead><tbody id="transferLedger"><tr><td colspan="5">No transfers yet.</td></tr></tbody></table></div>
+      <h3>Fee collection ledger</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Side</th><th>Wallet</th><th>Visible fee</th><th>Hidden fee</th><th>Total credit</th><th>Liquidity</th><th>Developers</th><th>Burn</th><th>Reserve</th><th>Vault balance</th></tr></thead><tbody id="treasuryLedger"><tr><td colspan="11">Run a market simulation.</td></tr></tbody></table></div>
+      <h3>Market states</h3><div id="markets" class="market-list"></div>
+      <h3>Detection signals</h3><ul id="signals"><li>Run an experiment to begin.</li></ul>
+      <h3>Top and bottom bot PnL</h3><div class="table-wrap"><table><thead><tr><th>Bot</th><th>Strategy</th><th>Equity</th><th>PnL</th><th>PnL %</th></tr></thead><tbody id="portfolios"></tbody></table></div>
       <div class="divider"></div>
-      <div class="section-head"><h2>Trap tournament</h2><span class="pill">ЗАЩИТНАЯ МОДЕЛЬ</span></div>
+      <div class="section-head"><h2>Trap tournament</h2><span class="pill">DEFENSIVE MODEL</span></div>
       <p class="hint">Four synthetic attack patterns compete against the selected policy. All wallets and actions are fictional.</p>
       <div class="metrics">
-        <div><small>Попытки</small><strong id="attempts">—</strong></div>
-        <div><small>Заблокировано</small><strong id="blocked">—</strong></div>
+        <div><small>Attempts</small><strong id="attempts">—</strong></div>
+        <div><small>Blocked</small><strong id="blocked">—</strong></div>
         <div><small>Avg. sniper blocked</small><strong id="sniperBlock">—</strong></div>
         <div><small>Organic false positives</small><strong id="falsePositive">—</strong></div>
       </div>
-      <h3>Сравнение сценариев</h3><div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Попытки</th><th>Заблокировано</th><th>Sniper blocked</th><th>Organic false positives</th></tr></thead><tbody id="scenarios"><tr><td colspan="5">Run the trap tournament.</td></tr></tbody></table></div>
-      <h3>Причины блокировки</h3><ul id="reasons"><li>No tournament results yet.</li></ul>
-      <h3>Последние виртуальные сделки</h3><div class="table-wrap"><table><thead><tr><th>Side</th><th>Wallet</th><th>Кудаken</th><th>Задержка</th><th>Вход</th><th>Выход</th><th>Visible fee</th><th>Hidden fee</th></tr></thead><tbody id="events"></tbody></table></div>
+      <h3>Scenario comparison</h3><div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Attempts</th><th>Blocked</th><th>Sniper blocked</th><th>Organic false positives</th></tr></thead><tbody id="scenarios"><tr><td colspan="5">Run the trap tournament.</td></tr></tbody></table></div>
+      <h3>Block reasons</h3><ul id="reasons"><li>No tournament results yet.</li></ul>
+      <h3>Recent virtual executions</h3><div class="table-wrap"><table><thead><tr><th>Side</th><th>Wallet</th><th>Token</th><th>Delay</th><th>Input</th><th>Output</th><th>Visible fee</th><th>Hidden fee</th></tr></thead><tbody id="events"></tbody></table></div>
     </section>
   </main>
-  <footer>Только симуляция. Нет подключения кошельков, сетевых запросов, подписания или реальных транзакций.</footer>
+  <footer>Simulation only. No wallet connections, network calls, signing or live transactions.</footer>
 `;
 
 const $ = id => document.getElementById(id);
